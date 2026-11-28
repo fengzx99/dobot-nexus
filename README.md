@@ -167,8 +167,9 @@ dobot-nexus/
 │   ├── core/                  # Config resolution, contracts, Experiment, Schema v2 Artifacts
 │   ├── data/                  # Shared LeRobot readers, image conversion, observation IO, stats & cache
 │   ├── training/              # BCTrainer, Local/Accelerate/FSDP2 runtime, EMA, DCP resume, tracking
-│   ├── inference/             # InferencePolicy, PolicySession, HTTP/WS servers, security guards
+│   ├── inference/             # InferencePolicy, PolicySession, AsyncPolicySession, HTTP/WS servers
 │   ├── algorithms/recap/      # Returns, advantages, offline Value training & dataset labeling
+│   ├── modules/rtc/           # Model-agnostic VLA Real-Time Chunking (TTAC, PiGDM, async queue)
 │   ├── modules/value/         # Reusable Fusion value networks, distributions & losses
 │   └── models/                # BaseVLAModule/BaseDataAdapter contract + isolated models (pi05/, pi0/)
 ├── data_processing/           # Dobot dual-arm 14D recorder PKL -> LeRobot v2.1 converter
@@ -253,7 +254,7 @@ python scripts/check_wheel.py
 | --- | --- | --- |
 | **Getting Started** | [01 Environment](docs/getting_started/01_environment.md) · [02 Data](docs/getting_started/02_data.md) · [03 Training](docs/getting_started/03_training.md) · [04 Inference](docs/getting_started/04_inference.md) · [05 Deployment](docs/getting_started/05_deployment.md) | End-to-end Pi0.5 BC walkthrough, LeRobot v2.1 checks, and [18D T-shirt folding training (§3.8)](docs/getting_started/03_training.md#38-训练-18-维叠衣服任务) |
 | **Models & Precision** | [Pi0.5 Training & Deploy](docs/pi05_training.md) · [Pi0 Training & Infer](docs/pi0_training.md) · [Precision Matrix](docs/precision.md) · [Environments](docs/environments.md) | Data semantics, normalization, FSDP2, resume, compilation, dtype boundaries, and venvs |
-| **Algorithms & Memory** | [Pi0.5 Memory](docs/pi05_memory.md) · [RECAP / ACP](docs/recap/README.md) · [Data Conversion](data_processing/README.md) | History feature store, offline Value + advantage labeling, and Dobot 14D PKL → LeRobot conversion |
+| **RTC, Algorithms & Memory** | [VLA RTC Guide](docs/rtc.md) · [Pi0.5 Memory](docs/pi05_memory.md) · [RECAP / ACP](docs/recap/README.md) · [Data Conversion](data_processing/README.md) | Training & inference Real-Time Chunking, history feature store, RECAP labeling, and PKL conversion |
 | **World Models (WM/WAM)** | [WM Overview](docs/wm/README.md) · [WM Plan](docs/wm/PLAN.md) · [Pseudocode](docs/wm/PSEUDOCODE.md) · [Sources](docs/wm/SOURCES.md) | Proposed WM/Wan2.2 architecture draft and embodied dynamics design |
 | **Real-Robot & Recipes** | [Real-Robot Index](examples/real_robot/README.md) · [ATOM D 18D Inference](docs/robots/atom_d_inference.md) · [ATOM W 0759](examples/real_robot/atom_w_0759/README.md) · [ATOM DH 24D](docs/robots/atom_dh_24d.md) · [Dual-Arm 14D](examples/real_robot/dobot_dual_arm_14d/README.md) · [Task Recipes](examples/recipes/README.md) · [ATOM Deployment Recipe](examples/recipes/infer/pi05_atom18.yaml) · [All Examples](examples/README.md) | Robot launchers, hardware contracts, USB/Button/KBD training recipes, and ATOM 18D deployment recipe |
 | **Engineering & Governance** | [Architecture Guide](docs/nexus_architecture_and_integration_guide.md) · [Integration Rules](docs/code_integration_and_change_rules.md) · [AGENTS.md](AGENTS.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [Tests Guide](tests/README.md) | Module boundaries, contribution workflow, security boundaries, and CPU contract tests |

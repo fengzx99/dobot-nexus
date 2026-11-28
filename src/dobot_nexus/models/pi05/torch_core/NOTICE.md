@@ -46,3 +46,6 @@ the original operators; no parameters or checkpoint keys are added or replaced.
 Inference may also supply cached per-layer history K/V and native timestep
 modulations. History projections are recomputed for every request/graph replay
 and reused only across that request's Euler steps; training does not use them.
+`pi0.py` and `gemma.py` also support optional tokenwise flow timesteps, prefix
+action pinning, and step guidance callbacks for Training-Time and Inference-Time
+Real-Time Chunking (RTC) without adding parameters or changing checkpoint keys.
