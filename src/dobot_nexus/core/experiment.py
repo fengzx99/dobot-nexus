@@ -2,11 +2,30 @@ from __future__ import annotations
 
 import logging
 import os
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from dobot_nexus.core.config import Config, save_config
+
+
+def save_run_config(config: Config, run_dir: Path, *, runtime=None) -> None:
+    """Publish the run config on rank zero and report write failures to every rank."""
+    error = None
+    if runtime is None or runtime.is_main_process:
+        try:
+            (run_dir / "logs").mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=run_dir, prefix=".config-") as staging:
+                staged = Path(staging) / "config_resolved.yaml"
+                save_config(config, staged)
+                staged.replace(run_dir / staged.name)
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+    if runtime is not None:
+        error = runtime.broadcast_object(error)
+    if error is not None:
+        raise RuntimeError(f"Cannot save resolved config in {run_dir}: {error}")
 
 
 @dataclass
@@ -37,18 +56,7 @@ class Experiment:
         # Model-owned data preparation runs after Experiment creation. Expose the
         # resolved run path so derived dataset assets stay with this training run.
         exp_cfg["run_dir"] = str(run_dir)
-        error = None
-        if is_main:
-            try:
-                run_dir.mkdir(parents=True, exist_ok=True)
-                (run_dir / "logs").mkdir(exist_ok=True)
-                save_config(config, run_dir / "config_resolved.yaml")
-            except Exception as exc:
-                error = f"{type(exc).__name__}: {exc}"
-        if runtime is not None:
-            error = runtime.broadcast_object(error)
-        if error is not None:
-            raise RuntimeError(f"Cannot initialize experiment {run_dir}: {error}")
+        save_run_config(config, run_dir, runtime=runtime)
 
         logger = logging.getLogger(f"dobot_nexus.{run_dir}")
         logger.setLevel(logging.INFO)

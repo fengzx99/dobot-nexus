@@ -54,6 +54,7 @@
 | **VLA** | 行为克隆（BC） | **Pi0** (`Pi0Model`，state/action 各自 1–32 维) | Local / Accelerate / FSDP2、EMA、DCP 续训 | 离线、HTTP | — | **已实现（`v1.0`，CPU 契约已测）** |
 | **VLA** | 长时序记忆（Memory） | **Pi0-Memory** (`Pi0MemoryModel`，1–32 维) | 冻结 SigLIP 历史特征库（`pi0.memory.prepare`）+ BC 训练 | 按会话隔离历史推理（`MemorySession` / `pi0.memory.infer`） | — | **已实现（`v1.0`，CPU 契约已测）** |
 | **VLA** | 离线 RL / ACP | **Pi0-RECAP** (`Pi0ReCapModel`，1–32 维) | 离线 Value（`Fusion`，独立 `.pt` 检查点）+ 优势标注 + 条件策略 | 条件策略离线 / HTTP 服务 | — | **已实现（`v1.0`，CPU 契约已测）** |
+| **VLA** | 行为克隆（BC） | **GR00T-N1.7** (`GrootModel`) | Local / Accelerate / FSDP2、EMA、DCP 续训 | 自包含 Artifact、离线、HTTP | — | **已实现（BC，CPU 契约已测）** |
 | **WM** | 视频生成（T2V / I2V） | **Wan2.2**（建议先 `TI2V-5B`，再 `I2V-A14B`） | 规划 Flow Matching、LoRA / 双专家 | 规划先离线生成，再扩展异步任务服务 | — | **设计阶段**（[`docs/wm/`](docs/wm/README.md)） |
 | **WAM** | 动作条件动力学与世界-动作统一方向 | 具身 WM + 策略融合方向 | 规划动作条件预测与推演（规划器在外部） | WM 首版之后的长期演进方向 | — | **路线图** |
 
@@ -252,7 +253,7 @@ python scripts/check_wheel.py
 | 分类 | 文档入口 | 内容覆盖 |
 | --- | --- | --- |
 | **新手路线** | [01 环境与权重](docs/getting_started/01_environment.md) · [02 数据与格式](docs/getting_started/02_data.md) · [03 训练与续训](docs/getting_started/03_training.md) · [04 离线推理](docs/getting_started/04_inference.md) · [05 真机部署](docs/getting_started/05_deployment.md) | 端到端 Pi0.5 BC 上手流程、LeRobot v2.1 检查与 [18 维双臂叠衣训练（§3.8）](docs/getting_started/03_training.md#38-训练-18-维叠衣服任务) |
-| **模型与精度** | [Pi0.5 训练与部署](docs/pi05_training.md) · [Pi0 训练与推理](docs/pi0_training.md) · [精度参数表](docs/precision.md) · [环境参数参考](docs/environments.md) | 数据语义、归一化、FSDP2、续训、编译、精度边界与虚拟环境管理 |
+| **模型与精度** | [Pi0.5 训练与部署](docs/pi05_training.md) · [Pi0 训练与推理](docs/pi0_training.md) · [GR00T 训练与推理](docs/groot.md) · [精度参数表](docs/precision.md) · [环境参数参考](docs/environments.md) | 数据语义、归一化、FSDP2、续训、编译、精度边界与虚拟环境管理 |
 | **算法与记忆** | [Pi0.5 Memory 指南](docs/pi05_memory.md) · [RECAP / ACP 指南](docs/recap/README.md) · [数据转换参考](data_processing/README.md) | 历史特征准备与服务、离线 Value + 优势标注、Dobot 14D PKL 转换 |
 | **世界模型（WM/WAM）** | [WM 总览](docs/wm/README.md) · [架构与计划](docs/wm/PLAN.md) · [调用链伪代码](docs/wm/PSEUDOCODE.md) · [来源核对](docs/wm/SOURCES.md) | 拟议 WM / Wan2.2 接入设计草案与具身动力学规划 |
 | **真机与任务配方** | [真机部署总览](examples/real_robot/README.md) · [ATOM D 18D 叠衣推理](docs/robots/atom_d_inference.md) · [ATOM W 0759 部署](examples/real_robot/atom_w_0759/README.md) · [ATOM DH 24D 契约](docs/robots/atom_dh_24d.md) · [双臂 14D 启动器](examples/real_robot/dobot_dual_arm_14d/README.md) · [任务配方](examples/recipes/README.md) · [ATOM 18D 部署配方](examples/recipes/infer/pi05_atom18.yaml) · [全部样例](examples/README.md) | 真机部署脚本、硬件字段协议，USB/按钮/KBD 训练配方及 ATOM 18D 部署配方 |
@@ -275,5 +276,5 @@ python scripts/check_wheel.py
 Dobot Nexus 采用 **[Apache-2.0](LICENSE)** 许可证发布。
 
 - Dobot 与第三方来源说明见 [`NOTICE`](NOTICE)、[`src/dobot_nexus/algorithms/recap/NOTICE.md`](src/dobot_nexus/algorithms/recap/NOTICE.md) 与 [`examples/real_robot/atom_common/NOTICE.md`](examples/real_robot/atom_common/NOTICE.md)。
-- 模型自有 Apache-2.0 算子来源与本地适配见 [`src/dobot_nexus/models/pi05/torch_core/NOTICE.md`](src/dobot_nexus/models/pi05/torch_core/NOTICE.md) 与 [`src/dobot_nexus/models/pi0/training/vendor/rlinf_core/NOTICE.md`](src/dobot_nexus/models/pi0/training/vendor/rlinf_core/NOTICE.md)。
+- 模型自有 Apache-2.0 算子来源与本地适配见 [`src/dobot_nexus/models/pi05/torch_core/NOTICE.md`](src/dobot_nexus/models/pi05/torch_core/NOTICE.md)、[`src/dobot_nexus/models/pi0/training/vendor/rlinf_core/NOTICE.md`](src/dobot_nexus/models/pi0/training/vendor/rlinf_core/NOTICE.md) 与 [`src/dobot_nexus/models/groot/torch_core/NOTICE.md`](src/dobot_nexus/models/groot/torch_core/NOTICE.md)。
 - 下载的预训练权重、数据集、硬件 SDK 及第三方 Python 依赖均遵循其各自条款。

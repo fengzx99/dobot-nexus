@@ -11,7 +11,7 @@ import numpy as np
 from dobot_nexus.core.artifacts import artifact_weight_path, load_manifest, resolve_artifact
 from dobot_nexus.core.config import clone_config, load_config
 from dobot_nexus.core.contracts import ObservationBatch, PolicyOutput, SamplingOptions
-from dobot_nexus.core.import_utils import build_model
+from dobot_nexus.core.import_utils import build_model, import_from_string
 
 _ALLOWED_NUMPY_SCALARS = frozenset(
     np.dtype(code).type for code in np.typecodes["AllInteger"] + np.typecodes["AllFloat"] + "?US"
@@ -118,6 +118,12 @@ class InferencePolicy:
                 self.config.model[key] = trained
             restored_config = clone_config(training_config)
             if "data" in restored_config:
+                requested = self.config.get("data")
+                if requested:
+                    target = import_from_string(training_config.model.target)
+                    validate = getattr(target, "validate_artifact_data_overrides", None)
+                    if validate is not None:
+                        validate(requested, restored_config.data)
                 self.config.data = restored_config.data
             if "backend" in restored_config.model:
                 self.config.model.backend = restored_config.model.backend
