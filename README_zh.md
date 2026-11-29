@@ -55,6 +55,8 @@
 | **VLA** | 长时序记忆（Memory） | **Pi0-Memory** (`Pi0MemoryModel`，1–32 维) | 冻结 SigLIP 历史特征库（`pi0.memory.prepare`）+ BC 训练 | 按会话隔离历史推理（`MemorySession` / `pi0.memory.infer`） | — | **已实现（`v1.0`，CPU 契约已测）** |
 | **VLA** | 离线 RL / ACP | **Pi0-RECAP** (`Pi0ReCapModel`，1–32 维) | 离线 Value（`Fusion`，独立 `.pt` 检查点）+ 优势标注 + 条件策略 | 条件策略离线 / HTTP 服务 | — | **已实现（`v1.0`，CPU 契约已测）** |
 | **VLA** | 行为克隆（BC） | **GR00T-N1.7** (`GrootModel`) | Local / Accelerate / FSDP2、EMA、DCP 续训 | 自包含 Artifact、离线、HTTP | — | **已实现（BC，CPU 契约已测）** |
+| **VLA** | 长时序记忆（Memory） | **GR00T-Memory** (`GrootMemoryModel`) | 冻结 SigLIP 历史特征库（`groot.memory.prepare`）+ BC 训练 | 按会话隔离历史推理（`MemorySession`、`groot.memory.infer`、WS） | — | **已实现（Memory，CPU 契约已测）** |
+| **VLA** | 离线 RL / ACP | **GR00T-RECAP** (`GrootReCapModel`) | 离线 Value（`Fusion`，`n_step=40`）+ 优势标注 + 条件策略 | 条件策略离线 / HTTP 服务（`base` / `positive` / `negative`） | — | **已实现（RECAP，CPU 契约已测）** |
 | **WM** | 视频生成（T2V / I2V） | **Wan2.2**（建议先 `TI2V-5B`，再 `I2V-A14B`） | 规划 Flow Matching、LoRA / 双专家 | 规划先离线生成，再扩展异步任务服务 | — | **设计阶段**（[`docs/wm/`](docs/wm/README.md)） |
 | **WAM** | 动作条件动力学与世界-动作统一方向 | 具身 WM + 策略融合方向 | 规划动作条件预测与推演（规划器在外部） | WM 首版之后的长期演进方向 | — | **路线图** |
 
@@ -171,7 +173,7 @@ dobot-nexus/
 │   ├── inference/             # InferencePolicy、PolicySession、HTTP/WS 服务与安全校验
 │   ├── algorithms/recap/      # 回报/优势计算、离线 Value 训练与数据集标注
 │   ├── modules/value/         # 公共 Fusion Value 网络、分布与损失组件
-│   └── models/                # BaseVLAModule/BaseDataAdapter 契约与独立模型实现（pi05/、pi0/）
+│   └── models/                # BaseVLAModule/BaseDataAdapter 契约与独立模型实现（pi05/、pi0/、groot/）
 ├── data_processing/           # Dobot 双臂 14D 采集 PKL → LeRobot v2.1 转换工具
 ├── examples/                  # 训练/推理配置模板、任务配方、双臂与 ATOM 真机运行时
 ├── scripts/                   # 模型环境创建/检查脚本与 wheel 隔离安装自检
@@ -201,7 +203,7 @@ step_XXXXXXXX/
 ├── deployment/
 │   ├── pytorch/full_weights.pt # 导出的部署权重
 │   ├── nexus/full_weights.pt   # 可选（取决于模型；内置 Pi0 / Pi0.5 不导出该文件）
-│   ├── memory/vision.npz       # 可选（仅 Pi0.5-Memory / Pi0-Memory 保存冻结视觉编码器）
+│   ├── memory/vision.npz       # 可选（仅 Pi0.5-Memory / Pi0-Memory / GR00T-Memory 保存冻结视觉编码器）
 │   └── assets/                 # 按需创建（当模型声明 norm_stats、tokenizer 等小资产时生成）
 └── resume/                     # 可选（resume_limit=0 或被保留策略清理时不存在）：DCP 分片、trainer 状态 v3、per-rank RNG
 ```

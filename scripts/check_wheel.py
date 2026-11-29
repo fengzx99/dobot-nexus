@@ -34,6 +34,8 @@ def main():
             entries = archive.namelist()
             assert not any('/models/act/' in p for p in entries)
             assert 'dobot_nexus/models/groot/modeling_groot.py' in entries
+            assert 'dobot_nexus/models/groot/modeling_recap.py' in entries
+            assert 'dobot_nexus/models/groot/memory/modeling_memory.py' in entries
             template = 'dobot_nexus/models/groot/templates/train.yaml'
             assert template in entries
             checkout_template = Path('examples/configs/train/groot.yaml')
@@ -59,11 +61,17 @@ sys.path.insert(0, INSTALLED)
 sys.modules.update(transformers=None, diffusers=None)
 import dobot_nexus
 from dobot_nexus.core.config import load_config, save_config
-from dobot_nexus.models.groot import GrootConfig, train_template_path
-from dobot_nexus.models.groot.modeling_groot import GrootModel
+from dobot_nexus.models.groot import (
+    GrootConfig,
+    GrootMemoryModel,
+    GrootModel,
+    GrootReCapModel,
+    train_template_path,
+)
 from dobot_nexus.models.pi05.deploy.server import _load_policy, parse_args
 assert pathlib.Path(dobot_nexus.__file__).is_relative_to(INSTALLED)
-assert pathlib.Path(sys.modules[GrootModel.__module__].__file__).is_relative_to(INSTALLED)
+for cls in (GrootModel, GrootMemoryModel, GrootReCapModel):
+    assert pathlib.Path(sys.modules[cls.__module__].__file__).is_relative_to(INSTALLED)
 assert importlib.metadata.version('dobot-nexus') == dobot_nexus.__version__
 assert importlib.metadata.metadata('dobot-nexus')['License-Expression'] == 'Apache-2.0'
 assert train_template_path().is_relative_to(INSTALLED)

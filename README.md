@@ -55,6 +55,8 @@ Instead of coupling training loops, inference servers, and robot hardware to a s
 | **VLA** | Long-Horizon Memory | **Pi0-Memory** (`Pi0MemoryModel`, 1–32D) | Frozen SigLIP feature store (`pi0.memory.prepare`) + BC loop | Per-session history (`MemorySession` / `pi0.memory.infer`) | — | **Implemented (`v1.0`, CPU contracts tested)** |
 | **VLA** | Offline RL / ACP | **Pi0-RECAP** (`Pi0ReCapModel`, 1–32D) | Offline Value (`Fusion`, separate `.pt` ckpt) + advantage labeling + ACP | Conditional policy Offline / HTTP | — | **Implemented (`v1.0`, CPU contracts tested)** |
 | **VLA** | Behavior Cloning (BC) | **GR00T-N1.7** (`GrootModel`) | Local / Accelerate / FSDP2, EMA, DCP | Self-contained Artifact, Offline, HTTP | — | **Implemented (BC, CPU contracts tested)** |
+| **VLA** | Long-Horizon Memory | **GR00T-Memory** (`GrootMemoryModel`) | Frozen SigLIP feature store (`groot.memory.prepare`) + BC loop | Per-session history (`MemorySession`, `groot.memory.infer`, WS) | — | **Implemented (Memory, CPU contracts tested)** |
+| **VLA** | Offline RL / ACP | **GR00T-RECAP** (`GrootReCapModel`) | Offline Value (`Fusion`, `n_step=40`) + advantage labeling + ACP | Conditional policy Offline / HTTP (`base` / `positive` / `negative`) | — | **Implemented (RECAP, CPU contracts tested)** |
 | **WM** | Video Generation (T2V / I2V) | **Wan2.2** (proposed `TI2V-5B` first, then `I2V-A14B`) | Proposed flow matching, LoRA / dual-expert | Proposed offline generator, then async job server | — | **In Design** ([`docs/wm/`](docs/wm/README.md)) |
 | **WAM** | Action-Conditioned Dynamics & World-Action Unification | Embodied WM + Policy Direction | Proposed action-conditioned rollout (planner external) | Research direction beyond WM v1 | — | **Roadmap** |
 
@@ -171,7 +173,7 @@ dobot-nexus/
 │   ├── inference/             # InferencePolicy, PolicySession, HTTP/WS servers, security guards
 │   ├── algorithms/recap/      # Returns, advantages, offline Value training & dataset labeling
 │   ├── modules/value/         # Reusable Fusion value networks, distributions & losses
-│   └── models/                # BaseVLAModule/BaseDataAdapter contract + isolated models (pi05/, pi0/)
+│   └── models/                # BaseVLAModule/BaseDataAdapter contract + isolated models (pi05/, pi0/, groot/)
 ├── data_processing/           # Dobot dual-arm 14D recorder PKL -> LeRobot v2.1 converter
 ├── examples/                  # Train/infer YAML configs, task recipes, real-robot & ATOM runtimes
 ├── scripts/                   # Model venv builders/checkers and wheel packaging smoke test
@@ -201,7 +203,7 @@ step_XXXXXXXX/
 ├── deployment/
 │   ├── pytorch/full_weights.pt # Exported deployment weights
 │   ├── nexus/full_weights.pt   # Optional (model-dependent; built-in Pi0 / Pi0.5 do not export this file)
-│   ├── memory/vision.npz       # Optional (Pi0.5-Memory / Pi0-Memory frozen vision encoder only)
+│   ├── memory/vision.npz       # Optional (Pi0.5-Memory / Pi0-Memory / GR00T-Memory frozen vision encoder)
 │   └── assets/                 # Conditional (created when a model declares assets such as norm_stats or tokenizer)
 └── resume/                     # Optional (omitted if resume_limit=0 or pruned by retention): DCP shards, trainer v3, per-rank RNG
 ```
