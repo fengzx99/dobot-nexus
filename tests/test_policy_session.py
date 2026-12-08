@@ -4,6 +4,7 @@ import sys
 import unittest
 from collections import OrderedDict, UserDict
 from concurrent.futures import ThreadPoolExecutor
+from copy import copy
 from dataclasses import FrozenInstanceError, dataclass
 from importlib.util import find_spec
 from threading import Event, Lock
@@ -14,7 +15,8 @@ import numpy as np
 
 from dobot_nexus.core.contracts import PolicyOutput, PolicySpec
 from dobot_nexus.inference.policy import InferencePolicy
-from dobot_nexus.inference.session import SessionOptions
+from dobot_nexus.inference.session import AsyncPolicySession, SessionOptions, TemporalEnsembler
+from dobot_nexus.modules.rtc import InferRTCConfig
 
 
 def make_policy(predict, *, horizon=2):
@@ -34,6 +36,109 @@ def predict_with_aux(aux):
 
 
 class PolicySessionTest(unittest.TestCase):
+    def test_null_execute_steps_uses_the_policy_horizon(self):
+        policy = make_policy(lambda *_: PolicyOutput(np.ones((1, 3, 1))), horizon=3)
+        policy.config["inference"] = {"execute_steps": None}
+        session = policy.create_session()
+        self.assertEqual(session.options.execute_steps, 3)
+        self.assertEqual(session.act_with_remaining(observation())[1], 2)
+
+    def test_temporal_ensemble_matches_offline_oldest_first_weights(self):
+        horizon = 4
+        chunks = np.random.default_rng(14).normal(size=(11, 2, horizon, 3))
+        for coeff in (0.01, 0.0, -0.05):
+            ensemble = TemporalEnsembler(coeff, horizon)
+            for step, chunk in enumerate(chunks):
+                with self.subTest(coeff=coeff, step=step):
+                    start = max(0, step - horizon + 1)
+                    aligned = [chunks[t, :, step - t] for t in range(start, step + 1)]
+                    weights = np.exp(-coeff * np.arange(len(aligned)))
+                    expected = np.average(aligned, axis=0, weights=weights)
+                    actual = ensemble.update(chunk)
+                    self.assertEqual(actual.shape, (2, 3))
+                    self.assertEqual(actual.dtype, np.float32)
+                    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-7)
+            ensemble.reset()
+            first = chunks[0, :1]
+            np.testing.assert_array_equal(ensemble.update(first), first[:, 0].astype(np.float32))
+
+    def test_large_finite_coefficients_and_one_step_chunks(self):
+        chunks = np.arange(9, dtype=np.float32).reshape(3, 1, 3, 1)
+        for coeff, expected in ((1e308, [0, 1, 2]), (-1e308, [0, 3, 6])):
+            with self.subTest(coeff=coeff):
+                ensemble = TemporalEnsembler(coeff, 3)
+                self.assertEqual([ensemble.update(chunk).item() for chunk in chunks], expected)
+        ensemble = TemporalEnsembler(0.01, 1)
+        for chunk in chunks:
+            np.testing.assert_array_equal(ensemble.update(chunk[:, :1]), chunk[:, 0])
+
+    def test_temporal_session_queries_every_step_and_resets(self):
+        def predict(obs, options):
+            return PolicyOutput(obs.state[:, None, :] + np.arange(3)[None, :, None])
+
+        policy = make_policy(predict, horizon=3)
+        policy.config["inference"] = {"execute_steps": 1, "temporal_ensemble_coeff": 0}
+        self.assertIs(type(policy.resolve_session_options().temporal_ensemble_coeff), float)
+        self.assertEqual(policy.resolve_session_options().temporal_ensemble_coeff, 0.0)
+        session = policy.create_session()
+        obs = {
+            "images": {"base": np.zeros((2, 2, 2, 3), np.uint8)},
+            "state": [[1], [10]],
+            "prompt": ["pick", "place"],
+        }
+        self.assertTrue(session.empty)
+        for step in range(3):
+            obs["state"] = [[1 + 3 * step], [10 - 3 * step]]
+            action, remaining = session.act_with_remaining(obs)
+            np.testing.assert_array_equal(action, [[1 + 2 * step], [10 - step]])
+            self.assertEqual(action.dtype, np.float32)
+            self.assertTrue(session.empty)
+            self.assertEqual(remaining, 0)
+            action.fill(-99)
+        self.assertEqual(policy.model.predict_action_chunk.call_count, 3)
+        session.reset()
+        np.testing.assert_array_equal(session.act(observation(50)), [[50]])
+
+    def test_staged_temporal_session_advances_and_resets_independently(self):
+        policy = make_policy(lambda obs, _: PolicyOutput(np.repeat(obs.state[:, None], 2, axis=1)))
+        session = policy.create_session(SessionOptions(1, temporal_ensemble_coeff=0))
+        session.act(observation(1))
+        staged = copy(session)
+        np.testing.assert_array_equal(staged.act(observation(3)), [[2]])
+        staged.reset()
+        np.testing.assert_array_equal(session.act(observation(9)), [[5]])
+
+    def test_temporal_session_rejects_incompatible_options(self):
+        policy = make_policy(None)
+        for coeff in (True, np.bool_(False), "0", np.nan, np.inf, -np.inf):
+            with self.subTest(coeff=coeff), self.assertRaisesRegex(ValueError, "finite real"):
+                SessionOptions(1, temporal_ensemble_coeff=coeff)
+        with self.assertRaisesRegex(ValueError, "execute_steps=1"):
+            policy.create_session(SessionOptions(2, temporal_ensemble_coeff=0))
+        for asynchronous in (False, True):
+            rtc = InferRTCConfig(enabled=True, async_execution=asynchronous)
+            with self.subTest(asynchronous=asynchronous), self.assertRaisesRegex(ValueError, "RTC"):
+                policy.create_session(SessionOptions(1, rtc=rtc, temporal_ensemble_coeff=0))
+        with self.assertRaisesRegex(ValueError, "synchronous PolicySession"):
+            AsyncPolicySession(policy, SessionOptions(1, temporal_ensemble_coeff=0))
+
+    def test_temporal_session_rejects_truncated_mask_without_advancing(self):
+        mask = np.ones((1, 2), dtype=bool)
+        policy = make_policy(
+            lambda obs, _: PolicyOutput(np.repeat(obs.state[:, None], 2, axis=1), valid_mask=mask)
+        )
+        session = policy.create_session(SessionOptions(1, temporal_ensemble_coeff=0))
+        session.act(observation(2))
+        for first_invalid in (0, 1):
+            mask[:] = True
+            mask[0, first_invalid] = False
+            with self.subTest(first_invalid=first_invalid), self.assertRaisesRegex(
+                ValueError, "full valid action horizon"
+            ):
+                session.act(observation(50))
+        mask[:] = True
+        np.testing.assert_array_equal(session.act(observation(6)), [[4]])
+
     def test_snapshot_preserves_container_types_aliases_cycles_and_array_flags(self):
         backing = {}
         proxy = MappingProxyType(backing)

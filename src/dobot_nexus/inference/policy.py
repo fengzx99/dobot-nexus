@@ -400,13 +400,14 @@ class InferencePolicy:
 
     def resolve_session_options(self, options=None) -> SessionOptions:
         if options is None:
+            inference = self.config.get("inference", {})
+            steps = inference.get("execute_steps")
             options = SessionOptions(
-                execute_steps=int(
-                    self.config.get("inference", {}).get("execute_steps", self.spec.action_horizon)
-                ),
-                seed=self.config.get("inference", {}).get("seed"),
-                num_steps=self.config.get("inference", {}).get("num_steps"),
+                execute_steps=self.spec.action_horizon if steps is None else int(steps),
+                seed=inference.get("seed"),
+                num_steps=inference.get("num_steps"),
                 rtc=self.rtc_config if self.rtc_config.enabled else None,
+                temporal_ensemble_coeff=inference.get("temporal_ensemble_coeff"),
             )
         return options
 

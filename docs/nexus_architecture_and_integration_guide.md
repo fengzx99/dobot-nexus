@@ -32,6 +32,8 @@ src/dobot_nexus/
     ├── base.py             # 唯一公共模型与 adapter 继承接口
     ├── pi05/               # Pi0.5、Memory 与 RECAP 策略接入（复用 modules/memory 与 modules/serving）
     ├── pi0/                # 独立 Pi0 实现及算子快照（复用 modules/memory 与 data/）
+    ├── groot/              # 独立 GR00T-N1.7（BC / Memory / RECAP）及 Qwen3-VL + DiT 算子
+    └── act/                # 独立 ACT BC（ResNet + DETR-CVAE，支持 LeRobot / ALOHA 权重互操作）
 ```
 
 仓库外层入口：
@@ -141,7 +143,7 @@ Pi0.5 直接将训练参数保存为裸 Torch core 权重，并打包模型专�
 
 `InferencePolicy` 读取 Artifact、恢复训练数据配置和资产路径，再通过同一 `model.target`
 构造模型，检查输入输出规格并用锁保护完整采样。`PolicySession` 缓存已生成的动作块，
-负责按 `execute_steps` 消费；它不承担 Memory 的观测历史管理。
+负责按 `execute_steps` 消费，并支持可选的 `TemporalEnsembler`（时间集成，配置 `temporal_ensemble_coeff` 且 `execute_steps=1`，与 RTC 互斥，`reset()` 时清空历史队列）；它不承担 Memory 的观测历史管理。
 
 WebSocket 链路分为四层：
 

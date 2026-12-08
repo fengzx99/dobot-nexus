@@ -26,7 +26,7 @@ usage() {
     "  examples/infer.sh --model MODEL --artifact PATH --serve [options]" \
     "" \
     "Models:" \
-    "  pi05, pi0, groot" \
+    "  pi05, pi0, groot, act" \
     "" \
     "Options:" \
     "  --model MODEL            Model family (required)" \
@@ -65,8 +65,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "${MODEL}" in
-  pi05|pi0|groot) ;;
-  *) printf 'Model must be one of: pi05, pi0, groot.\n' >&2; usage >&2; exit 2 ;;
+  pi05|pi0|groot|act) ;;
+  *) printf 'Model must be one of: pi05, pi0, groot, act.\n' >&2; usage >&2; exit 2 ;;
 esac
 if [[ -z "${ARTIFACT}" ]]; then
   usage >&2
@@ -140,7 +140,9 @@ fi
 if [[ -n "${PORT}" ]]; then
   OVERRIDES+=("server.port=${PORT}")
 fi
-OVERRIDES+=("${EXTRA_OVERRIDES[@]}")
+if (( ${#EXTRA_OVERRIDES[@]} )); then
+  OVERRIDES+=("${EXTRA_OVERRIDES[@]}")
+fi
 
 if [[ "${SERVE}" == "1" ]]; then
   COMMAND=(

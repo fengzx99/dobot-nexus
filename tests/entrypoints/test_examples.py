@@ -17,6 +17,7 @@ TRAIN_CONFIGS = EXAMPLES / "configs" / "train"
 INFER_CONFIGS = EXAMPLES / "configs" / "infer"
 RECIPES = EXAMPLES / "recipes"
 BC_CONFIGS = {
+    "act": TRAIN_CONFIGS / "act.yaml",
     "groot": TRAIN_CONFIGS / "groot.yaml",
     "pi0": TRAIN_CONFIGS / "pi0.yaml",
     "pi05": TRAIN_CONFIGS / "pi05.yaml",
@@ -149,7 +150,8 @@ class UserExamplesTest(unittest.TestCase):
                         # Preflight must use --gpus, even inside another torchrun environment.
                         env={**os.environ, "WORLD_SIZE": "8"},
                     )
-                    self.assertIn(f"launcher={launcher} fsdp={fsdp}", result.stderr)
+                    expected_fsdp = "false" if model == "act" else fsdp
+                    self.assertIn(f"launcher={launcher} fsdp={expected_fsdp}", result.stderr)
                     self.assertEqual("torch.distributed.run" in result.stdout, gpus == "0,1")
                     self.assertNotIn("runtime.launcher=", result.stdout)
                     self.assertNotIn("runtime.fsdp.enabled=", result.stdout)
@@ -169,6 +171,7 @@ class UserExamplesTest(unittest.TestCase):
             subprocess.run(["bash", "-n", str(script)], check=True)
 
         expected_configs = {
+            "act.yaml",
             "groot.yaml",
             "groot_recap.yaml",
             "groot_memory.yaml",

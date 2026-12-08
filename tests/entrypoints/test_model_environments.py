@@ -18,6 +18,8 @@ MODEL_ROOT = ROOT / "src" / "dobot_nexus" / "models"
 
 class ModelEnvironmentTest(unittest.TestCase):
     def test_model_requirements_keep_incompatible_dependencies_separate(self):
+        self.assertEqual(set(create_model_env.MODEL_NAMES), {"act", "pi0", "pi05", "groot"})
+        self.assertEqual(check_model_env.MODEL_NAMES, create_model_env.MODEL_NAMES)
         for model in create_model_env.MODEL_NAMES:
             with self.subTest(model=model):
                 content = (MODEL_ROOT / model / "requirements.txt").read_text()
@@ -32,7 +34,7 @@ class ModelEnvironmentTest(unittest.TestCase):
 
     def test_creator_plans_all_models_and_extras_without_changing_files(self):
         with tempfile.TemporaryDirectory() as directory:
-            venv = Path(directory) / "environment with spaces"
+            venv = Path(directory).resolve() / "environment with spaces"
             for model in create_model_env.MODEL_NAMES:
                 with self.subTest(model=model):
                     result = subprocess.run(
@@ -75,7 +77,7 @@ class ModelEnvironmentTest(unittest.TestCase):
 
     def test_creator_reuses_existing_environment_and_honors_skip_upgrade(self):
         with tempfile.TemporaryDirectory() as directory:
-            venv = Path(directory)
+            venv = Path(directory).resolve()
             python = create_model_env.environment_python(venv)
             python.parent.mkdir()
             python.touch()
@@ -131,6 +133,13 @@ class ModelEnvironmentTest(unittest.TestCase):
                 self.assertNotIn("jax", names)
                 self.assertNotIn("openpi", names)
                 self.assertEqual("transformers" in names, model == "groot")
+                if model == "act":
+                    expected = {
+                        *check_model_env.COMMON_IMPORTS,
+                        *check_model_env.EXTRA_IMPORTS["websocket"],
+                        "torchvision", "PIL", "datasets", "lerobot",
+                    }
+                    self.assertEqual(set(names), expected)
 
     def test_checker_reports_pip_import_and_version_failures_together(self):
         def import_module(name):

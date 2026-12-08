@@ -1,0 +1,8 @@
+-r ../../../../requirements.txt
+tensorboard>=2.14
+torchvision
+Pillow
+datasets
+pyarrow
+safetensors
+lerobot>=0.3,<0.5

@@ -32,14 +32,19 @@ def main():
         wheel = next(wheel_dir.glob('*.whl'))
         with zipfile.ZipFile(wheel) as archive:
             entries = archive.namelist()
-            assert not any('/models/act/' in p for p in entries)
+            for name in ('modeling_act.py', 'torch_core/act.py', 'torch_core/LICENSE',
+                         'torch_core/NOTICE.md', 'templates/train.yaml'):
+                assert f'dobot_nexus/models/act/{name}' in entries
             assert 'dobot_nexus/models/groot/modeling_groot.py' in entries
             assert 'dobot_nexus/models/groot/modeling_recap.py' in entries
             assert 'dobot_nexus/models/groot/memory/modeling_memory.py' in entries
-            template = 'dobot_nexus/models/groot/templates/train.yaml'
-            assert template in entries
-            checkout_template = Path('examples/configs/train/groot.yaml')
-            assert archive.read(template) == (root / checkout_template).read_bytes()
+            for family in ('act', 'groot'):
+                template = f'dobot_nexus/models/{family}/templates/train.yaml'
+                checkout_template = Path(f'examples/configs/train/{family}.yaml')
+                assert archive.read(template) == (root / checkout_template).read_bytes()
+                checkout = workspace / 'checkout' / checkout_template
+                checkout.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(root / checkout_template, checkout)
             assert 'dobot_nexus/models/groot/torch_core/LICENSE' in entries
             assert 'dobot_nexus/models/groot/torch_core/NOTICE.md' in entries
             assert any(p.endswith('.dist-info/licenses/LICENSE') for p in entries)
@@ -48,12 +53,10 @@ def main():
             assert recap_notice in entries
             assert b'Copyright 2026 Dobot.' in archive.read(recap_notice)
         installed = workspace/'installed'
-        subprocess.run([sys.executable, '-m', 'pip', 'install', '--no-deps', '--no-compile',
+        subprocess.run([sys.executable, '-m', 'pip', 'install', '--no-index', '--no-deps',
+                        '--no-compile',
                         '--target', str(installed), str(wheel)], check=True, stdout=subprocess.PIPE,
                        text=True)
-        checkout = workspace / 'checkout' / checkout_template
-        checkout.parent.mkdir(parents=True)
-        shutil.copy2(root / checkout_template, checkout)
         probe = r'''
 import importlib.metadata, json, pathlib, sys, tempfile
 from unittest.mock import patch
@@ -83,6 +86,43 @@ for target in targets:
     import_from_string(target)
 with patch.dict(sys.modules, {"transformers": None, "diffusers": None}):
     from dobot_nexus.core.config import load_config, save_config
+    from dobot_nexus.models.act import ActConfig, ActModel, train_template_path
+    for cls in (ActConfig, ActModel):
+        assert pathlib.Path(sys.modules[cls.__module__].__file__).is_relative_to(INSTALLED)
+    assert train_template_path().is_relative_to(INSTALLED)
+    artifact = pathlib.Path('act-artifact').resolve()
+    deployment = artifact / 'deployment'
+    deployment.mkdir(parents=True)
+    saved = load_config('act', expected_task='train')
+    assert pathlib.Path(saved.exp.config_path) == train_template_path()
+    saved.model.update(state_dim=7, action_dim=7, action_horizon=4, image_size=[32, 32],
+                       dropout=0.0, pretrained_backbone=None)
+    saved.data.field_mapping.images = {'front': 'observation.images.front'}
+    saved.data.transforms.action.update(type='delta', delta_mask=[True] * 7)
+    core = ActConfig.from_config(saved, mode='train').core_config()
+    (deployment / 'act_config.json').write_text(json.dumps(core.to_dict()))
+    (deployment / 'norm_stats.json').write_text('{}')
+    save_config(saved, artifact / 'config_resolved.yaml')
+    save_config({'schema_version': 2, 'model': {'target': saved.model.target},
+                 'files': {'norm_stats': 'deployment/norm_stats.json'}}, artifact / 'manifest.yaml')
+    checkpoint = f'model.checkpoint={artifact}'
+    for template in ('act', pathlib.Path('checkout/examples/configs/train/act.yaml')):
+        config = load_config(template, [checkpoint], expected_task='train')
+        resolved = ActConfig.from_config(config, mode='train')
+        assert (resolved.state_dim, resolved.action_dim, resolved.action_horizon) == (7, 7, 4)
+        assert resolved.image_size == (32, 32) and resolved.dropout == 0.0
+        assert resolved.camera_mapping == saved.data.field_mapping.images
+        assert config.data.transforms.action == saved.data.transforms.action
+        overrides = [checkpoint, 'model.dropout=0.1']
+        config = load_config(template, overrides, expected_task='train')
+        try:
+            ActConfig.from_config(config, mode='train')
+        except ValueError as exc:
+            assert 'model.dropout' in str(exc) and 'allow_artifact_codec_override' in str(exc)
+        else:
+            raise AssertionError(f'{template}: explicit stock dropout accepted')
+        config.model.allow_artifact_codec_override = True
+        assert ActConfig.from_config(config, mode='train').dropout == 0.1
     from dobot_nexus.models.groot import (
         GrootConfig,
         GrootMemoryModel,

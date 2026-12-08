@@ -1,0 +1,93 @@
+schema_version: 1
+task: train
+algorithm: bc
+
+exp:
+  name: act_bc
+  output_dir: runs
+  seed: 42
+  auto_suffix: false
+
+model:
+  name: act
+  target: dobot_nexus.models.act.modeling_act:ActModel
+  checkpoint: null
+  precision: fp32
+  state_dim: 14
+  action_dim: 14
+  action_horizon: 100
+  image_size: [480, 640]
+  image_resize_mode: resize
+  image_norm: imagenet
+  backbone: resnet18
+  pretrained_backbone: imagenet
+  replace_final_stride_with_dilation: false
+  lr_backbone: 1.0e-5
+  use_vae: true
+  latent_dim: 32
+  kl_weight: 10.0
+  hidden_dim: 512
+  dim_feedforward: 3200
+  feedforward_activation: relu
+  enc_layers: 4
+  dec_layers: 7
+  vae_enc_layers: 4
+  nheads: 8
+  dropout: 0.1
+  pre_norm: false
+
+data:
+  format: lerobot
+  format_version: auto
+  revision: null
+  path: ${env:VLA_DATASET_PATH,/path/to/lerobot_dataset}
+  batch_size: 8
+  num_workers: 4
+  fps: null
+  tolerance_s: 1.0e-4
+  normalization: zscore
+  field_mapping:
+    images:
+      base: observation.images.top_camera
+      left_wrist: observation.images.left_camera
+      right_wrist: observation.images.right_camera
+    state: observation.state
+    action: action
+  transforms:
+    action:
+      type: absolute
+
+runtime:
+  launcher: auto
+  device: auto
+  precision: fp32
+  autocast: auto
+  fsdp:
+    enabled: false
+
+optim:
+  name: adamw
+  lr: 1.0e-4
+  betas: [0.9, 0.999]
+  eps: 1.0e-8
+  weight_decay: 1.0e-4
+
+scheduler:
+  name: warmup_cosine
+  warmup_steps: 500
+  total_steps: 50000
+  min_lr_ratio: 0.1
+
+train:
+  max_steps: 50000
+  gradient_checkpointing: false
+  grad_accum_steps: 1
+  grad_clip_norm: 10.0
+  log_every: 20
+  save_every: 5000
+  resume_from: null
+  resume_limit: 2
+
+tracking:
+  tensorboard: {enabled: true, flush_secs: 10, max_queue: 10}
+  wandb: {enabled: false}

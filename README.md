@@ -24,6 +24,7 @@
   <a href="docs/rltoken_implementation.md">RLToken</a> &nbsp;｜&nbsp;
   <a href="docs/rtc.md">VLA RTC</a> &nbsp;｜&nbsp;
   <a href="docs/groot.md">GR00T-N1.7</a> &nbsp;｜&nbsp;
+  <a href="docs/act.md">ACT</a> &nbsp;｜&nbsp;
   <a href="#-documentation-hub">Documentation</a> &nbsp;｜&nbsp;
   <a href="SECURITY.md">Security</a>
 </p>
@@ -51,11 +52,11 @@
 
 🍲 **Dobot Nexus** is an open, modular, contract-driven, PyTorch-native embodied AI training, inference, and deployment platform — unifying **Vision-Language-Action (VLA)** foundation models, **World / World-Action Models (WM/WAM)**, and **Robot Use Agents (RUA)** from large-scale training and RL to real-robot deployment. Today on `main`, it delivers end-to-end VLA capabilities across **Behavior Cloning (BC)**, **Long-Horizon History Memory**, **Offline RL / Advantage-Conditioned Policies (RECAP / ACP)**, **Residual & Online RL (`RLToken`)**, **Real-Time Chunking (RTC)**, and **Real-Robot Deployment**, while establishing the shared platform foundation to expand into **WM/WAM** and autonomous **RUA** workflows.
 
-🍔 Instead of coupling training loops, inference servers, and robot hardware to a single monolithic model repository, Dobot Nexus strictly separates stable platform contracts (`core/`, `training/`, `inference/`, `runtime/`) and shared data utilities (`data/`) from isolated model-owned operators (`models/pi05/`, `models/pi0/`, `models/groot/`), algorithm workflows (`algorithms/recap/`, `algorithms/rltoken/`), and reusable neural/serving modules (`modules/rtc/`, `modules/memory/`, `modules/value/`, `modules/serving/`). Every policy run exports portable **Schema v2 Artifacts** so offline evaluation, HTTP/WebSocket serving, and closed-loop robot execution restore the exact model target, dimensions, data codecs, and pinned assets.
+🍔 Instead of coupling training loops, inference servers, and robot hardware to a single monolithic model repository, Dobot Nexus strictly separates stable platform contracts (`core/`, `training/`, `inference/`, `runtime/`) and shared data utilities (`data/`) from isolated model-owned operators (`models/pi05/`, `models/pi0/`, `models/groot/`, `models/act/`), algorithm workflows (`algorithms/recap/`, `algorithms/rltoken/`), and reusable neural/serving modules (`modules/rtc/`, `modules/memory/`, `modules/value/`, `modules/serving/`). Every policy run exports portable **Schema v2 Artifacts** so offline evaluation, HTTP/WebSocket serving, and closed-loop robot execution restore the exact model target, dimensions, data codecs, and pinned assets.
 
 **Why Choose Dobot Nexus?**
 
-- 🍎 **Multi-Model VLA Ecosystem**: First-class PyTorch implementations for **Pi0.5** (independent `state_dim` / `action_dim`, e.g., [34D KBD recipe](examples/recipes/pi05_kbd_pick_0916_full34.yaml)), **Pi0** (`1–32D`), and **GR00T-N1.7** (`1–132D` multi-embodiment projectors with Qwen3-VL layer truncation), extensible via zero-registry YAML `model.target` (`BaseVLAModule` + `BaseDataAdapter`).
+- 🍎 **Multi-Model VLA Ecosystem**: First-class PyTorch implementations for **Pi0.5** (independent `state_dim` / `action_dim`, e.g., [34D KBD recipe](examples/recipes/pi05_kbd_pick_0916_full34.yaml)), **Pi0** (`1–32D`), **GR00T-N1.7** (`1–132D` multi-embodiment projectors with Qwen3-VL layer truncation), and **ACT** (native DETR-CVAE BC with ResNet18/34/50, LeRobot/ALOHA checkpoint interop, and opt-in Temporal Ensembling), extensible via zero-registry YAML `model.target` (`BaseVLAModule` + `BaseDataAdapter`).
 - 🍊 **Full-Spectrum Post-Training & Online RL**: Unified support across VLA families for Flow-Matching **BC**, **FrameSample Long-Horizon Memory** (frozen SigLIP feature stores + zero-initialized history modulation), and **Offline RL (`RECAP / ACP`)**, plus **Pi0.5 `RLToken`** (Stage 1 bottleneck token reconstruction + Stage 2 `rlt_td3_residual_v1` offline prewarm & online 3-role `Env`–`Rollout`–`Learner` RL via decoupled `runtime/local` & lazy `runtime/ray` RLinf backends, accelerated by **`O(1)` `_IndexedRing` replay** and single-pass `residual_batch()` collation).
 - ⚡ **End-to-End Real-Time Chunking (RTC) & Low-Latency Inference**: Model-agnostic `modules/rtc/` supporting **Training-Time Action Conditioning (TTAC)**, **$\Pi\text{GDM}$ pseudoinverse-guided denoising**, chunk soft-blending, background overlapped **`AsyncPolicySession`** with P95 adaptive latency estimation, and bounded **CUDA Graph** replay (`TorchPi05Engine`, `TorchPi0Engine`, `FrozenVisionEngine`).
 - 🥥 **Distributed Training & Weight Lifecycle Optimization**: Defaults to **PyTorch FSDP2** (`local`, `DDP`, `FSDP1`, plus 3-role GPU placement under `runtime/ray`), explicit **BF16 compute + FP32 master weights**, **Schema v2 `deployment/` vs. `resume/` separation** (`resume_limit` pruning), **`SHA-256`-sealed `rltoken/features` stripping `token_decoder.*` (`-453 MB/bundle`) with POSIX hardlink deployment reuse & pointer-first `keep_last_checkpoints` / `keep_last_deployments` retention**, and CPU meta-tensor checkpoint materialization.
@@ -96,6 +97,7 @@ Legend: ✅ Supported on `main` · 🧩 Feature hooks ready · 🚧 In Design (`
 | **[Pi0.5](docs/pi05_training.md)** (`Pi05Model` / `Pi05RLTokenModel`) | Configurable (default `32D`, e.g. [34D](examples/recipes/pi05_kbd_pick_0916_full34.yaml)) | [✅](examples/configs/train/pi05.yaml) | [✅](examples/configs/train/pi05_memory.yaml) | [✅](examples/configs/train/pi05_recap.yaml) | [✅ Stage 1](examples/configs/rltoken/stage1_pi05.yaml) · [✅ TD3](examples/configs/rltoken/td3_online.yaml) | [✅](examples/configs/train/pi05_rtc.yaml) | `v1.0+` (`main`) |
 | **[Pi0](docs/pi0_training.md)** (`Pi0Model`) | `1–32D` (fixed `32D` internal width) | [✅](examples/configs/train/pi0.yaml) | [✅](examples/configs/train/pi0_memory.yaml) | [✅](examples/configs/train/pi0_recap.yaml) | ➖ | [✅](examples/configs/train/pi0_rtc.yaml) | `v1.0+` (`main`) |
 | **[GR00T-N1.7](docs/groot.md)** (`GrootModel`) | `1–132D` (multi-embodiment projectors) | [✅](examples/configs/train/groot.yaml) | [✅](examples/configs/train/groot_memory.yaml) | [✅](examples/configs/train/groot_recap.yaml) | 🧩 (`encode_features`) | ➖ *(Infer `blend` ✅)* | `v1.0+` (`main`) |
+| **[ACT](docs/act.md)** (`ActModel`) | Configurable (arbitrary `state_dim` / `action_dim`) | [✅](examples/configs/train/act.yaml) | ➖ | ➖ | ➖ | ➖ *(Infer `blend` ✅)* | `act` |
 | **[Fusion Value](docs/recap/README.md)** (`modules/value`) | Image + Lang + State | ➖ | ➖ | [✅](docs/recap/README.md) *(Critic & Labeling)* | ➖ | ➖ | `v1.0+` (`main`) |
 | **[Wan2.2](docs/wm/README.md)** (`TI2V-5B` / `I2V-A14B`) | Video `RGB[B,T,H,W,3]` | 🚧 *(Flow Matching)* | ➖ | ➖ | ➖ | ➖ | [In Design](docs/wm/README.md) |
 | **Embodied WAM** | Video + State + Action | 📅 | 📅 | 📅 | 📅 | 📅 | Roadmap |
@@ -122,6 +124,7 @@ Legend: ✅ Supported on `main` · 🧩 Feature hooks ready · 🚧 In Design (`
 | **Pi0-Memory** | [✅](examples/configs/infer/pi0_memory.yaml) | ➖ | ✅ (`MemoryWS`) | ✅ (`TorchPi0Engine` + `FrozenVisionEngine`) | ✅ *(Sync `MemorySession`)* | ✅ *(Sync overlap)* |
 | **GR00T-N1.7** (`BC` / `RECAP`) | [✅](examples/configs/infer/groot.yaml) | ✅ | ✅ (`OpenPI`) | ➖ *(SDPA / Flash)* | ➖ | ✅ (`blend` + `AsyncPolicySession`) |
 | **GR00T-Memory** | [✅](examples/configs/infer/groot_memory.yaml) | ➖ | ✅ (`MemoryWS`) | ✅ (`FrozenVisionEngine` + KV cache) | ➖ | ✅ *(Sync `blend` overlap)* |
+| **ACT** (`BC`) | [✅](examples/configs/infer/act.yaml) | ✅ | ✅ (`OpenPI`) | ➖ *(Lightweight ResNet+DETR)* | ➖ *(Opt-in Temporal Ensembling ✅)* | ✅ (`blend` + `AsyncPolicySession`) |
 
 ### 4. Data Formats, Simulation & Real-Robot Embodiment Matrix
 
@@ -140,7 +143,7 @@ Legend: ✅ Supported on `main` · 🧩 Feature hooks ready · 🚧 In Design (`
 
 ## 🛠️ Installation
 
-Create an isolated virtual environment for your target model family (`pi05`, `pi0`, or `groot`):
+Create an isolated virtual environment for your target model family (`pi05`, `pi0`, `groot`, or `act`):
 
 ```bash
 git clone https://github.com/embodied-dobot/dobot-nexus.git
@@ -152,7 +155,7 @@ source .venvs/pi05/bin/activate
 python scripts/env/check_model_env.py --model pi05 --extra serve --extra websocket
 ```
 
-Or install directly into an existing compatible environment via `pip` extras (`pi05`, `pi0`, `groot`, `accelerate`, `serve`, `websocket`, `tensorboard`, `tracking`, `legacy-data`, `dev`):
+Or install directly into an existing compatible environment via `pip` extras (`pi05`, `pi0`, `groot`, `act`, `accelerate`, `serve`, `websocket`, `tensorboard`, `tracking`, `legacy-data`, `dev`):
 
 ```bash
 pip install -e ".[pi05,accelerate,serve,websocket]"
@@ -244,7 +247,7 @@ dobot-nexus/
 │   ├── algorithms/recap/      # Returns, advantages, offline Value training & dataset labeling
 │   ├── algorithms/rltoken/    # Bottleneck tokens, residual TD3/AC, O(1) ring replay & online roles
 │   ├── modules/               # Reusable model-agnostic modules (rtc/, memory/, value/, serving/)
-│   └── models/                # BaseVLAModule/BaseDataAdapter contract + isolated models (pi05/, pi0/, groot/)
+│   └── models/                # BaseVLAModule/BaseDataAdapter contract + isolated models (pi05/, pi0/, groot/, act/)
 ├── data_processing/           # Dobot dual-arm 14D recorder PKL -> LeRobot v2.1 converter
 ├── examples/                  # Train/infer/rltoken YAML configs, task recipes, Dual-Arm & ATOM runtimes
 ├── scripts/                   # Model venv builders/checkers and wheel packaging smoke test
@@ -300,7 +303,7 @@ python scripts/check_wheel.py
 | Category | Document | Scope |
 | :--- | :--- | :--- |
 | **Getting Started** | [01 Environment](docs/getting_started/01_environment.md) · [02 Data](docs/getting_started/02_data.md) · [03 Training](docs/getting_started/03_training.md) · [04 Inference](docs/getting_started/04_inference.md) · [05 Deployment](docs/getting_started/05_deployment.md) | End-to-end Pi0.5 BC walkthrough, LeRobot v2.1 checks, and [18D T-shirt folding training (§3.8)](docs/getting_started/03_training.md#38-训练-18-维叠衣服任务) |
-| **Models & Precision** | [Pi0.5 Training & Deploy](docs/pi05_training.md) · [Pi0 Training & Infer](docs/pi0_training.md) · [GR00T Training & Infer](docs/groot.md) · [Precision Matrix](docs/precision.md) · [Environments](docs/environments.md) | Data semantics, normalization, FSDP2, resume, compilation, dtype boundaries, and isolated venvs |
+| **Models & Precision** | [Pi0.5 Training & Deploy](docs/pi05_training.md) · [Pi0 Training & Infer](docs/pi0_training.md) · [GR00T Training & Infer](docs/groot.md) · [ACT BC Guide](docs/act.md) · [Precision Matrix](docs/precision.md) · [Environments](docs/environments.md) | Data semantics, normalization, FSDP2, resume, compilation, dtype boundaries, and isolated venvs |
 | **RLToken, RTC & Memory** | [RLToken Implementation](docs/rltoken_implementation.md) · [Residual TD3 Recipe](docs/rltoken_td3_recipe.md) · [RLToken Runtime & Retention](docs/rltoken_resource_management.md) · [VLA RTC Guide](docs/rtc.md) · [Pi0.5 Memory](docs/pi05_memory.md) · [RECAP / ACP](docs/recap/README.md) · [ManiSkill Eval](docs/maniskill_evaluation_plan.md) | Stage 1/2 RLToken & `runtime/ray`, sealed hardlink retention, TTAC / $\Pi\text{GDM}$ / async RTC, FrameSample memory, and RECAP labeling |
 | **World Models (WM/WAM)** | [WM Overview](docs/wm/README.md) · [WM Plan](docs/wm/PLAN.md) · [Pseudocode](docs/wm/PSEUDOCODE.md) · [Sources](docs/wm/SOURCES.md) | Proposed WM/Wan2.2 architecture draft and embodied dynamics design |
 | **Real-Robot & Recipes** | [Real-Robot Index](examples/real_robot/README.md) · [ATOM D 18D Inference](docs/robots/atom_d_inference.md) · [ATOM W 0759](examples/real_robot/atom_w_0759/README.md) · [ATOM DH 24D](docs/robots/atom_dh_24d.md) · [Dual-Arm 14D](examples/real_robot/dobot_dual_arm_14d/README.md) · [Data Conversion](data_processing/README.md) · [Task Recipes](examples/recipes/README.md) · [All Examples](examples/README.md) | Robot launchers, hardware contracts, PKL converter, USB/Button/KBD recipes, and XTrainer 14D / ATOM 18D deployment recipes |
@@ -323,5 +326,5 @@ python scripts/check_wheel.py
 Dobot Nexus is licensed under the **[Apache License 2.0](LICENSE)**.
 
 - Third-party and Dobot provenance notices are recorded in [`NOTICE`](NOTICE), [`src/dobot_nexus/algorithms/recap/NOTICE.md`](src/dobot_nexus/algorithms/recap/NOTICE.md), [`src/dobot_nexus/algorithms/rltoken/NOTICE.md`](src/dobot_nexus/algorithms/rltoken/NOTICE.md), [`src/dobot_nexus/runtime/ray/NOTICE.md`](src/dobot_nexus/runtime/ray/NOTICE.md), and [`examples/real_robot/atom_common/NOTICE.md`](examples/real_robot/atom_common/NOTICE.md).
-- Model-owned Apache-2.0 operator adaptations are attributed in [`src/dobot_nexus/models/pi05/torch_core/NOTICE.md`](src/dobot_nexus/models/pi05/torch_core/NOTICE.md), [`src/dobot_nexus/models/pi0/training/vendor/rlinf_core/NOTICE.md`](src/dobot_nexus/models/pi0/training/vendor/rlinf_core/NOTICE.md), and [`src/dobot_nexus/models/groot/torch_core/NOTICE.md`](src/dobot_nexus/models/groot/torch_core/NOTICE.md).
+- Model-owned Apache-2.0 operator adaptations are attributed in [`src/dobot_nexus/models/pi05/torch_core/NOTICE.md`](src/dobot_nexus/models/pi05/torch_core/NOTICE.md), [`src/dobot_nexus/models/pi0/training/vendor/rlinf_core/NOTICE.md`](src/dobot_nexus/models/pi0/training/vendor/rlinf_core/NOTICE.md), [`src/dobot_nexus/models/groot/torch_core/NOTICE.md`](src/dobot_nexus/models/groot/torch_core/NOTICE.md), and [`src/dobot_nexus/models/act/torch_core/NOTICE.md`](src/dobot_nexus/models/act/torch_core/NOTICE.md).
 - Downloaded pretrained weights, datasets, hardware SDKs, and external Python dependencies remain subject to their respective licenses.
