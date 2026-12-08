@@ -13,23 +13,15 @@ import yaml
 
 _ENV_PATTERN = re.compile(r"\$\{env:([A-Za-z_][A-Za-z0-9_]*)(?:,([^}]*))?\}")
 _PACKAGE_DIR = Path(__file__).resolve().parents[1]
-_PACKAGED_GROOT_TRAIN_TEMPLATE = _PACKAGE_DIR / "models/groot/templates/train.yaml"
-_CHECKOUT_GROOT_TRAIN_TEMPLATE = (
-    (_PACKAGE_DIR.parents[1] / "examples/configs/train/groot.yaml").resolve()
-    if _PACKAGE_DIR.parent.name == "src" else None
-)
-_GROOT_STOCK_DEFAULTS = {
-    "model": {"state_dim": 14, "action_dim": 14, "action_horizon": 40, "image_size": [256, 256]},
-    "data": {"transforms": {"action": {"type": "absolute"}}},
-}
+_PACKAGED_TRAIN_MODELS = ("act", "groot")
 
 
 class Config(dict):
     """A mapping with attribute access and per-field stock template origins."""
 
     @cached_property
-    def _template_keys(self) -> set[str]:
-        return set()
+    def _template_defaults(self) -> dict[str, Any]:
+        return {}
 
     def __getattr__(self, key: str) -> Any:
         try:
@@ -42,14 +34,15 @@ class Config(dict):
         if isinstance(value, Mapping) and value is self.get(key):
             return
         super().__setitem__(key, value)
-        self._template_keys.discard(key)
+        self._template_defaults.pop(key, None)
 
     __setattr__ = __setitem__
 
     def update(self, *args, **kwargs):
         values = dict(*args, **kwargs)
         super().update(values)
-        self._template_keys.difference_update(values)
+        for key in values:
+            self._template_defaults.pop(key, None)
 
     def __ior__(self, other):
         self.update(other)
@@ -59,9 +52,13 @@ class Config(dict):
         if not isinstance(other, Mapping):
             return NotImplemented
         result = Config({**self, **other})
-        result._template_keys.update(self._template_keys.difference(other))
+        result._template_defaults.update(
+            (key, stock) for key, stock in self._template_defaults.items() if key not in other
+        )
         if isinstance(other, Config):
-            result._template_keys.update(other._template_keys.difference(self))
+            result._template_defaults.update(
+                (key, stock) for key, stock in other._template_defaults.items() if key not in self
+            )
         return result
 
     def __ror__(self, other):
@@ -77,7 +74,7 @@ class Config(dict):
         memo[id(self)] = result
         for key, value in self.items():
             result[copy.deepcopy(key, memo)] = copy.deepcopy(value, memo)
-        result._template_keys.update(self._template_keys)
+        result._template_defaults.update(self._template_defaults)
         return result
 
     def setdefault(self, key, default=None):
@@ -97,13 +94,19 @@ class Config(dict):
 def is_template_default(mapping: Mapping, key: str, *nested: str) -> bool:
     """Whether a field still carries its stock training-template value."""
     for part in (key, *nested):
-        if not isinstance(mapping, Config) or part not in mapping._template_keys:
+        if not isinstance(mapping, Config) or part not in mapping._template_defaults:
             return False
+        stock = mapping._template_defaults[part]
         mapping = mapping.get(part)
-    # The image size is mutable. Check its contents as well as its origin.
-    if part == "image_size":
-        return mapping == _GROOT_STOCK_DEFAULTS["model"]["image_size"]
-    return mapping is not None and not isinstance(mapping, Mapping)
+    # Mutable fields such as image_size can change without a key assignment.
+    if isinstance(mapping, Mapping):
+        # Camera mappings carry order as well as per-camera assignment history.
+        return (
+            isinstance(stock, Mapping)
+            and list(mapping) == list(stock)
+            and all(is_template_default(mapping, child) for child in stock)
+        )
+    return mapping is not None and mapping == stock
 
 
 def _mark_stock_defaults(node: Config, defaults: Mapping) -> None:
@@ -113,14 +116,14 @@ def _mark_stock_defaults(node: Config, defaults: Mapping) -> None:
             _mark_stock_defaults(value, stock)
         elif value != stock:
             continue
-        node._template_keys.add(key)
+        node._template_defaults[key] = stock
 
 
 def _wrap(value: Any, *, clone: bool = False) -> Any:
     if isinstance(value, Mapping):
         result = Config({str(key): _wrap(item, clone=clone) for key, item in value.items()})
         if clone and isinstance(value, Config):
-            result._template_keys.update(value._template_keys)
+            result._template_defaults.update(value._template_defaults)
         return result
     if isinstance(value, (list, tuple)):
         items = [_wrap(item, clone=clone) for item in value]
@@ -153,7 +156,7 @@ def resolve_environment(value: Any) -> Any:
         resolved = {key: resolve_environment(item) for key, item in value.items()}
         if isinstance(value, Config):
             resolved = Config(resolved)
-            resolved._template_keys.update(value._template_keys)
+            resolved._template_defaults.update(value._template_defaults)
         return resolved
     if isinstance(value, list):
         return [resolve_environment(item) for item in value]
@@ -233,13 +236,17 @@ def validate_config(config: Mapping[str, Any], expected_task: str | None = None)
     target = model.get("target")
     if not isinstance(target, str) or ":" not in target:
         raise ValueError("model.target must use the 'module:object' form.")
+    if target == "dobot_nexus.models.act.modeling_act:ActModel":
+        from dobot_nexus.models.act.torch_core.configuration import validate_recipe_keys
+
+        validate_recipe_keys(model)
     for key in ("state_dim", "action_dim", "action_horizon"):
         value = model.get(key)
         if value is None and (
-            (task == "infer" and model.get("artifact"))
+            (task == "infer" and (model.get("artifact") or model.get("checkpoint")))
             or (task == "train" and resolve_checkpoint_artifact(model.get("checkpoint")))
         ):
-            continue  # The Artifact supplies the public dimensions.
+            continue  # The selected model restores its public dimensions.
         if type(value) is not int or value <= 0:
             raise ValueError(f"model.{key} must be a positive integer, got {value!r}.")
     if task == "train":
@@ -288,12 +295,19 @@ def _merge_config(base: Config, overlay: dict[str, Any]) -> Config:
     return base
 
 
-def _is_groot_stock_template(path: Path, content: bytes) -> bool:
-    if path in (_PACKAGED_GROOT_TRAIN_TEMPLATE, _CHECKOUT_GROOT_TRAIN_TEMPLATE):
-        return True
-    if path.parts[-4:] != ("examples", "configs", "train", "groot.yaml"):
-        return False
-    return content == _PACKAGED_GROOT_TRAIN_TEMPLATE.read_bytes()
+def _packaged_train_template(name: str) -> Path:
+    return _PACKAGE_DIR / "models" / name / "templates/train.yaml"
+
+
+def _is_stock_train_template(path: Path, content: bytes) -> bool:
+    for name in _PACKAGED_TRAIN_MODELS:
+        packaged = _packaged_train_template(name)
+        if path == packaged:
+            return True
+        checkout = Path("examples/configs/train") / f"{name}.yaml"
+        if path.parts[-4:] == checkout.parts and packaged.is_file():
+            return content == packaged.read_bytes()
+    return False
 
 
 def _read_config(
@@ -316,8 +330,8 @@ def _read_config(
         raise ValueError(f"Config root must be a mapping: {path}")
     if "extends" not in payload:
         config = _wrap(payload)
-        if _is_groot_stock_template(path, raw_bytes):
-            _mark_stock_defaults(config, _GROOT_STOCK_DEFAULTS)
+        if _is_stock_train_template(path, raw_bytes):
+            _mark_stock_defaults(config, payload)
         return config
     if not allow_extends:
         raise ValueError(f"Resolved config cannot use extends: {path}")
@@ -357,7 +371,7 @@ def load_config(
 ) -> Config:
     """Load a YAML template or recipe, then apply environment and CLI overrides.
 
-    For training, ``groot`` selects the packaged template if no such local path exists.
+    For training, ``groot`` and ``act`` select a packaged template if the local path is absent.
     ``extends`` names one base file relative to the declaring YAML. It is removed
     during loading, so saved resolved configs do not depend on template files.
     """
@@ -371,8 +385,9 @@ def load_config(
             # values were already resolved when the verified bytes were parsed.
             return _finish_config(clone_config(snapshot[1]), source, overrides, expected_task)
     config_path = source.resolve()
-    if expected_task == "train" and str(path) == "groot" and not config_path.exists():
-        config_path = _PACKAGED_GROOT_TRAIN_TEMPLATE
+    name = str(path)
+    if expected_task == "train" and name in _PACKAGED_TRAIN_MODELS and not config_path.exists():
+        config_path = _packaged_train_template(name)
     payload = _read_config(config_path, allow_extends=allow_extends)
     return _finish_config(resolve_environment(payload), config_path, overrides, expected_task)
 

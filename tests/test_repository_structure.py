@@ -66,16 +66,15 @@ class RepositoryStructureTest(unittest.TestCase):
                     self.assertNotIn(".openpi_jax", name, str(path))
 
     def test_operator_sources_are_owned_by_each_model(self) -> None:
-        models = ("pi0", "pi05", "groot")
-        for model_name in models:
+        models = {"pi0": "pi0.py", "pi05": "pi0.py", "groot": "groot_n1d7.py", "act": "act.py"}
+        for model_name, operator in models.items():
             model_root = ROOT / "src/dobot_nexus/models" / model_name
             local_core = model_root / (
                 "training/vendor/rlinf_core" if model_name == "pi0" else "torch_core"
             )
-            operator = "groot_n1d7.py" if model_name == "groot" else "pi0.py"
             for file in ("LICENSE", "NOTICE.md", operator):
                 self.assertTrue((local_core / file).is_file())
-            if model_name != "groot":
+            if model_name in {"pi0", "pi05"}:
                 source = local_core if model_name == "pi05" else model_root / "training"
                 self.assertTrue((source / "source.py").is_file())
             self.assertTrue((model_root / "training/checkpoint.py").is_file())

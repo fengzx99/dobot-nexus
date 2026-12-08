@@ -1,0 +1,33 @@
+schema_version: 1
+task: infer
+
+exp:
+  name: act_infer
+  output_dir: runs
+  seed: 42
+
+model:
+  name: act
+  target: dobot_nexus.models.act.modeling_act:ActModel
+  artifact: ${env:ACT_ARTIFACT,runs/act_bc/checkpoints/latest.txt}
+  checkpoint: null
+  precision: fp32
+  state_dim: null
+  action_dim: null
+  action_horizon: null
+
+runtime:
+  device: auto
+  autocast: auto
+
+inference:
+  # null inherits the saved cadence, falling back to the trained action_horizon.
+  # Set execute_steps: 1 and temporal_ensemble_coeff: 0.01 for ACT temporal ensembling.
+  execute_steps: null
+  # Omit temporal_ensemble_coeff to inherit it. Set it to null to disable ensembling.
+  seed: 42
+  warmup: true
+
+server:
+  host: 127.0.0.1
+  port: 12022

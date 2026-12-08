@@ -6,13 +6,16 @@ from pathlib import Path
 from typing import Any
 
 
-def format_version(value: Any) -> str:
+def format_version(value: Any, *, allow_v3_alias: bool = True) -> str:
     if value is None:
         return "unknown"
-    normalized = str(value).strip().lower().removeprefix("v")
-    if normalized.startswith("2"):
+    normalized = str(value).strip().lower()
+    if normalized == "auto":
+        return "auto"
+    normalized = normalized.removeprefix("v")
+    if normalized == "2.1":
         return "v2.1"
-    if normalized.startswith("3"):
+    if normalized == "3.0" or (allow_v3_alias and normalized == "3"):
         return "v3.0"
     return str(value)
 

@@ -95,7 +95,7 @@ class ConfigTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "WORLD_SIZE"):
                 resolve_training_runtime({})
 
-    def test_dimensions_can_be_omitted_for_artifact_inference(self):
+    def test_dimensions_can_be_restored_by_artifact_or_checkpoint_inference(self):
         config = {"schema_version": 1, "task": "infer", "model": {
             "target": "tests.fakes:DummyVLAModule", "artifact": "unused", "state_dim": None,
         }}
@@ -107,8 +107,7 @@ class ConfigTest(unittest.TestCase):
         config["model"].pop("state_dim")
         config["model"].pop("artifact")
         config["model"]["checkpoint"] = "weights.pt"
-        with self.assertRaisesRegex(ValueError, "state_dim"):
-            validate_config(config)
+        validate_config(config)
         config["task"] = "train"
         config["model"]["artifact"] = "unused"
         with self.assertRaisesRegex(ValueError, "state_dim"):
@@ -140,6 +139,48 @@ class ConfigTest(unittest.TestCase):
             self.assertTrue(is_template_default(cfg.model, "action_dim"))
             save_config(cfg, recipe)
             self.assertFalse(is_template_default(load_config(recipe).model, "action_dim"))
+
+    def test_act_training_alias_and_copied_template_origins(self):
+        yaml = (
+            "schema_version: 1\ntask: train\ntrain: {}\n"
+            "model: {target: 'tests.fakes:DummyVLAModule', state_dim: 14, action_dim: 14, "
+            "action_horizon: 9, image_size: [32, 48], use_vae: true, pre_norm: false}\n"
+            "data: {normalization: zscore, transforms: {action: {type: absolute}}}\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            package = root / "package"
+            packaged = package / "models/act/templates/train.yaml"
+            checkout = root / "examples/configs/train/act.yaml"
+            checkout.parent.mkdir(parents=True)
+            checkout.write_text(yaml)
+            with (
+                mock.patch("dobot_nexus.core.config._PACKAGE_DIR", package),
+                mock.patch("os.getcwd", return_value=str(root)),
+            ):
+                self.assertFalse(is_template_default(load_config(checkout).model, "action_horizon"))
+                packaged.parent.mkdir(parents=True)
+                packaged.write_text(yaml)
+                config = load_config("act", expected_task="train")
+                self.assertEqual(config.exp.config_path, str(packaged))
+                configs = (
+                    config, clone_config(config), copy.deepcopy(config), load_config(checkout),
+                )
+                for cfg in configs:
+                    self.assertTrue(is_template_default(cfg.model, "image_size"))
+                    self.assertTrue(is_template_default(cfg.model, "pre_norm"))
+                    self.assertTrue(is_template_default(cfg.data, "normalization"))
+                    self.assertTrue(is_template_default(cfg.data, "transforms", "action", "type"))
+                config.model.image_size[:] = [256, 256]
+                self.assertFalse(is_template_default(config.model, "image_size"))
+                cfg = load_config("act", ["model.use_vae=true"], expected_task="train")
+                self.assertFalse(is_template_default(cfg.model, "use_vae"))
+                checkout.write_text(yaml + "# custom recipe\n")
+                self.assertFalse(is_template_default(load_config(checkout).model, "use_vae"))
+                (root / "act").write_text(yaml)
+                local = load_config("act", expected_task="train")
+                self.assertEqual(local.exp.config_path, str(root / "act"))
+                self.assertFalse(is_template_default(local.model, "image_size"))
 
     def test_scalar_overrides(self):
         self.assertIs(parse_override("true"), True)

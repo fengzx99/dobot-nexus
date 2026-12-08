@@ -152,32 +152,32 @@ def _save_manifest(payload: dict[str, Any], path: Path) -> None:
     temporary.replace(path)
 
 
+def checkpoint_path_variants(checkpoint: str | Path) -> list[Path]:
+    """Return each weight symlink hop without losing its enclosing deployment layout."""
+    path = Path(checkpoint).expanduser().absolute()
+    variants = []
+    while True:
+        if path in variants:
+            raise ValueError(f"Checkpoint symlink cycle at {path}")
+        variants.append(path)
+        # A directory link can itself sit inside a deployment. Emit its layout
+        # before following the first link in the path, including links in parents.
+        link = next((p for p in (*reversed(path.parents), path) if p.is_symlink()), None)
+        if link is None:
+            resolved = path.resolve()
+            if resolved != path:
+                variants.append(resolved)
+            return variants
+        if len(variants) > 40:
+            raise ValueError(f"Too many checkpoint symlink hops at {link}")
+        path = link.parent / link.readlink() / path.relative_to(link)
+
+
 def resolve_checkpoint_artifact(checkpoint: Any) -> Path | None:
     """Find the Artifact owning a checkpoint directory, weight file or symlink."""
     if not isinstance(checkpoint, (str, Path)) or not str(checkpoint).strip():
         return None
-    expanded = Path(checkpoint).expanduser()
-    if expanded.name in {"", ".", ".."}:
-        lexical = expanded.resolve()
-    else:
-        lexical = expanded.parent.resolve() / expanded.name
-    variants: list[Path] = []
-    current = lexical
-    for _ in range(40):
-        if current in variants:
-            break
-        variants.append(current)
-        if not current.is_symlink():
-            break
-        hop = current.readlink()
-        if not hop.is_absolute():
-            hop = current.parent / hop
-        current = (
-            hop.resolve() if hop.name in {"", ".", ".."} else (hop.parent.resolve() / hop.name)
-        )
-    resolved = lexical.resolve()
-    if resolved not in variants:
-        variants.append(resolved)
+    variants = checkpoint_path_variants(checkpoint)
 
     def is_artifact_root(directory: Path) -> bool:
         return (
@@ -193,28 +193,28 @@ def resolve_checkpoint_artifact(checkpoint: Any) -> Path | None:
     for path in variants:
         if path.is_dir():
             if is_artifact_root(path):
-                return path
+                return path.resolve()
             if path.parts[-2:] == ("deployment", "pytorch") and is_artifact_root(path.parents[1]):
-                return path.parents[1]
+                return path.parents[1].resolve()
             if (
                 path.name == "deployment"
                 and (path / "groot_config.json").is_file()
                 and is_artifact_root(path.parent)
             ):
-                return path.parent
+                return path.parent.resolve()
         elif path.is_file():
             if (
                 path.parts[-3:] == ("deployment", "pytorch", "full_weights.pt")
                 and is_artifact_root(path.parents[2])
             ):
-                return path.parents[2]
+                return path.parents[2].resolve()
             if path.parts[-2:] == ("deployment", "full_weights.pt") and is_artifact_root(
                 path.parents[1]
             ):
-                return path.parents[1]
+                return path.parents[1].resolve()
     for path in variants:
         if path.is_file() and is_artifact_root(path.parent):
-            return path.parent
+            return path.parent.resolve()
     return None
 
 
@@ -379,15 +379,6 @@ class ArtifactManager:
                     files["nexus_weights"] = "deployment/nexus/full_weights.pt"
 
                 assets_dir = staging_dir / "deployment" / "assets"
-                norm_stats = config.get("data", {}).get("norm_stats_path")
-                if norm_stats:
-                    source = Path(str(norm_stats)).expanduser()
-                    if source.is_dir():
-                        source = source / "norm_stats.json"
-                    if source.is_file():
-                        assets_dir.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(source, assets_dir / "norm_stats.json")
-                        files["norm_stats"] = "deployment/assets/norm_stats.json"
                 model_assets = {}
                 for config_path, configured_path in unwrapped.artifact_assets().items():
                     source = Path(str(configured_path)).expanduser()
@@ -409,6 +400,15 @@ class ArtifactManager:
                     artifact_dir=staging_dir,
                 )
                 files.update(_deployment_files(staging_dir, produced))
+                norm_stats = config.get("data", {}).get("norm_stats_path")
+                if norm_stats and "norm_stats" not in files:
+                    source = Path(str(norm_stats)).expanduser()
+                    if source.is_dir():
+                        source = source / "norm_stats.json"
+                    if source.is_file():
+                        assets_dir.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(source, assets_dir / "norm_stats.json")
+                        files["norm_stats"] = "deployment/assets/norm_stats.json"
                 resume_component = {
                     "status": "ready" if resume_enabled else "disabled",
                     "format": "torch_dcp" if resume_enabled else None,

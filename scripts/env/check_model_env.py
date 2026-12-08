@@ -9,7 +9,7 @@ import importlib.metadata
 import subprocess
 import sys
 
-MODEL_NAMES = ("pi05", "pi0", "groot")
+MODEL_NAMES = ("pi05", "pi0", "groot", "act")
 COMMON_IMPORTS = (
     "dobot_nexus",
     "torch",
@@ -26,6 +26,7 @@ COMMON_IMPORTS = (
     "torch.utils.tensorboard",
 )
 MODEL_IMPORTS = {
+    "act": ("torchvision", "PIL", "datasets", "lerobot"),
     "groot": (
         "transformers", "tokenizers", "diffusers", "torchvision", "PIL",
         "datasets", "lerobot", "einops",

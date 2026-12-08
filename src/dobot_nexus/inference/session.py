@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import math
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
+from copy import copy
 from dataclasses import dataclass, fields, is_dataclass
+from numbers import Integral, Real
 from threading import RLock
 from typing import Any
 
@@ -43,14 +46,65 @@ def _clone_observation(observation: ObservationBatch) -> ObservationBatch:
     return _clone_value(observation)
 
 
+def _temporal_coefficient(value: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
+        raise ValueError("temporal_ensemble_coeff must be a finite real number.")
+    return float(value)
+
+
+class TemporalEnsembler:
+    """Average overlapping action predictions online, indexing weights from oldest to newest."""
+
+    def __init__(self, coeff: float, chunk_size: int) -> None:
+        coeff = _temporal_coefficient(coeff)
+        if isinstance(chunk_size, bool) or not isinstance(chunk_size, Integral) or chunk_size < 1:
+            raise ValueError("chunk_size must be a positive integer.")
+        self.chunk_size = int(chunk_size)
+        offsets = np.arange(self.chunk_size)
+        self._max_prior = offsets[::-1]
+        # Scale each weighted sum by its largest weight. For negative coefficients
+        # the newest weight is 1 and all prior contributions decay on each update.
+        with np.errstate(over="ignore", under="ignore"):
+            weights = np.exp(-abs(coeff) * offsets.astype(np.float64))
+        self._weight_sums = weights.cumsum()
+        self._new_weights = weights if coeff >= 0 else np.ones_like(weights)
+        self._history_decay = math.exp(min(coeff, 0.0))
+        self.reset()
+
+    def reset(self) -> None:
+        self._pending: np.ndarray | None = None
+        self._prior_chunks = 0
+
+    def update(self, chunk: np.ndarray) -> np.ndarray:
+        """Consume a [B,H,D] chunk and return the current [B,D] action."""
+        sums = np.array(chunk, dtype=np.float64, copy=True)
+        if sums.ndim != 3 or sums.shape[1] != self.chunk_size or not all(sums.shape):
+            raise ValueError(f"Expected nonempty action chunk with shape [B,{self.chunk_size},D].")
+        if self._pending is not None:
+            if sums[:, :-1].shape != self._pending.shape:
+                raise ValueError("Reset temporal ensembling before changing batch or action size.")
+            # Later steps in the chunk have fewer overlapping predictions.
+            prior = np.minimum(self._prior_chunks, self._max_prior)
+            sums *= self._new_weights[prior, None]
+            sums[:, :-1] += self._history_decay * self._pending
+        action = sums[:, 0] / self._weight_sums[self._prior_chunks]
+        self._pending = sums[:, 1:]
+        self._prior_chunks = min(self._prior_chunks + 1, self.chunk_size - 1)
+        return action.astype(np.float32)
+
+
 @dataclass(frozen=True)
 class SessionOptions:
     execute_steps: int
     seed: int | None = None
     num_steps: int | None = None
     rtc: InferRTCConfig | None = None
+    temporal_ensemble_coeff: float | None = None
 
     def __post_init__(self) -> None:
+        if self.temporal_ensemble_coeff is not None:
+            coeff = _temporal_coefficient(self.temporal_ensemble_coeff)
+            object.__setattr__(self, "temporal_ensemble_coeff", coeff)
         if self.rtc is not None and not isinstance(self.rtc, InferRTCConfig):
             if isinstance(self.rtc, dict):
                 object.__setattr__(self, "rtc", InferRTCConfig.from_mapping(self.rtc))
@@ -62,6 +116,11 @@ class SessionOptions:
 
 class _SessionState:
     def __init__(self, policy, options: SessionOptions, rtc: InferRTCConfig | None) -> None:
+        if options.temporal_ensemble_coeff is not None:
+            if rtc is not None and rtc.enabled:
+                raise ValueError("Temporal ensembling and RTC are mutually exclusive.")
+            if options.execute_steps != 1:
+                raise ValueError("Temporal ensembling requires execute_steps=1.")
         validate = getattr(policy, "validate_session_options", None)
         if validate is not None:
             validate(options)
@@ -102,13 +161,25 @@ class _SessionState:
 
 
 class PolicySession(_SessionState):
-    """Stateful action-buffer wrapper for synchronous robot control (with optional RTC overlap)."""
+    """Synchronous robot control with buffered chunks or per-step temporal ensembling."""
 
     def __init__(self, policy, options: SessionOptions) -> None:
         super().__init__(policy, options, options.rtc)
         self._buffer: np.ndarray | None = None
         self._valid_prefix: np.ndarray | None = None
         self._cursor = 0
+        self._ensembler = (
+            TemporalEnsembler(options.temporal_ensemble_coeff, policy.spec.action_horizon)
+            if options.temporal_ensemble_coeff is not None else None
+        )
+
+    def __copy__(self):
+        # MemorySession stages a shallow copy before acting. Both sessions can
+        # share past chunk arrays because ensemble updates allocate fresh sums.
+        staged = type(self).__new__(type(self))
+        staged.__dict__ = vars(self).copy()
+        staged._ensembler = copy(self._ensembler)
+        return staged
 
     @property
     def empty(self) -> bool:
@@ -128,6 +199,8 @@ class PolicySession(_SessionState):
         self._valid_prefix = None
         self._cursor = 0
         self._batch_size = None
+        if self._ensembler is not None:
+            self._ensembler.reset()
         if seed is not None:
             self._seed = int(seed)
 
@@ -163,17 +236,26 @@ class PolicySession(_SessionState):
                 seed=self._seed, num_steps=self.options.num_steps, rtc=self._build_rtc_options()
             )
             output = self.policy.predict_chunk(canonical, sampling)
-            # A policy may reuse its output storage on its very next prediction.
-            # Staged sessions can safely share this immutable, session-owned chunk.
-            full = np.array(output.actions, dtype=np.float32, order="C", copy=True)
-            full.setflags(write=False)
+            full = np.asarray(output.actions, dtype=np.float32)
             valid_prefix = slice_valid_action_prefix(full, output.valid_mask)
+            if self._ensembler is not None:
+                if valid_prefix.shape[1] != self.policy.spec.action_horizon:
+                    raise ValueError(
+                        "Temporal ensembling requires a full valid action horizon "
+                        f"of {self.policy.spec.action_horizon} steps, got {valid_prefix.shape[1]}."
+                    )
+                action = self._ensembler.update(valid_prefix)
+                self._batch_size = canonical.batch_size
+                return action
             if valid_prefix.shape[1] == 0:
                 raise ValueError(
                     "Policy returned zero valid action steps (invalid action at step 0)."
                 )
-            self._valid_prefix = valid_prefix
-            self._buffer = valid_prefix[:, : self.options.execute_steps]
+            # A policy may reuse its output storage on its very next prediction.
+            # Staged sessions can safely share this immutable, session-owned chunk.
+            self._valid_prefix = np.array(valid_prefix, dtype=np.float32, order="C", copy=True)
+            self._valid_prefix.setflags(write=False)
+            self._buffer = self._valid_prefix[:, : self.options.execute_steps]
             self._cursor = 0
             self._batch_size = canonical.batch_size
         assert self._buffer is not None
@@ -194,6 +276,10 @@ class AsyncPolicySession(_SessionState):
     """Real-Time Chunking (RTC) asynchronous session with background overlapped chunking."""
 
     def __init__(self, policy, options: SessionOptions) -> None:
+        if options.temporal_ensemble_coeff is not None:
+            raise ValueError(
+                "Temporal ensembling requires a synchronous PolicySession with RTC disabled."
+            )
         if not getattr(policy, "supports_rtc", True):
             raise ValueError("Policy does not support RTC async execution.")
         self.rtc_config = options.rtc or InferRTCConfig(enabled=True, async_execution=True)

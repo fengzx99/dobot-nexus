@@ -21,9 +21,12 @@ jobs:
       - name: Install CPU runtime and test dependencies
         run: |
           python -m pip install -c requirements-ci.txt torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install -c requirements-ci.txt -e '.[accelerate,serve,websocket,tensorboard]' pandas pyarrow Pillow imageio opencv-python-headless safetensors tqdm sentencepiece einops httpx setuptools wheel
+          python -m pip install -c requirements-ci.txt -e '.[accelerate,serve,websocket,tensorboard]' datasets pandas pyarrow Pillow imageio opencv-python-headless safetensors tqdm sentencepiece einops httpx setuptools wheel
           python -m pip check
-      - name: Compile and test contracts
+      - name: Compile and test contracts (including ACT BC)
+        env:
+          HF_HUB_OFFLINE: '1'
+          HF_DATASETS_OFFLINE: '1'
         run: |
           python -m compileall -q src tests scripts examples/real_robot
           python -m unittest discover -s tests -v

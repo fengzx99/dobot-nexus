@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import stat
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -21,10 +22,11 @@ def _image_array(value):
     return np.asarray(value)
 
 
-def read_contained_bytes(root, relative_path):
-    """Read a regular dataset file without following links in its relative path."""
+@contextmanager
+def open_contained_file(root, relative_path):
+    """Pin a regular file by traversing each component relative to its open parent."""
     relative = Path(relative_path)
-    error = "Image path must identify a regular file inside the dataset root."
+    error = "Path must identify a regular file inside the dataset root."
     if not relative.parts or relative.is_absolute() or ".." in relative.parts:
         raise ValueError(error)
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -36,18 +38,25 @@ def read_contained_bytes(root, relative_path):
                 os.close(directory)
                 directory = child
             # Nonblocking open also lets us reject a FIFO before trying to read it.
-            fd = os.open(relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-            try:
-                if not stat.S_ISREG(os.fstat(fd).st_mode):
-                    raise ValueError(error)
-                with os.fdopen(fd, "rb", closefd=False) as stream:
-                    return stream.read()
-            finally:
-                os.close(fd)
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            fd = os.open(relative.name, flags, dir_fd=directory)
         finally:
             os.close(directory)
     except OSError as exc:
         raise ValueError(error) from exc
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(error)
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            yield stream
+    finally:
+        os.close(fd)
+
+
+def read_contained_bytes(root, relative_path):
+    """Read a regular dataset file without following links in its relative path."""
+    with open_contained_file(root, relative_path) as stream:
+        return stream.read()
 
 
 def image_uint8(value, *, root=None):
@@ -60,6 +69,8 @@ def image_uint8(value, *, root=None):
             raise ImportError("Embedded image decoding requires Pillow.") from exc
         payload = value.get("bytes")
         if payload is None and value.get("path") and root is not None:
+            if "://" in str(value["path"]):
+                raise ValueError("Image path must identify a file inside the dataset root")
             payload = read_contained_bytes(root, value["path"])
         if not isinstance(payload, (bytes, bytearray, memoryview)):
             raise ValueError("Embedded image requires bytes or a path with its dataset root.")

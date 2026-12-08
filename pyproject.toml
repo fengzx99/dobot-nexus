@@ -36,6 +36,15 @@ pi05 = [
   "torchvision",
   "lerobot>=0.3,<0.5",
 ]
+act = [
+  "tensorboard>=2.14",
+  "torchvision",
+  "Pillow",
+  "datasets",
+  "pyarrow",
+  "safetensors",
+  "lerobot>=0.3,<0.5",
+]
 groot = [
   "tensorboard>=2.14",
   "transformers==4.57.3",
@@ -77,6 +86,8 @@ namespaces = false
 [tool.setuptools.package-data]
 "dobot_nexus.runtime.ray" = ["requirements.txt", "NOTICE.md", "LICENSE"]
 "dobot_nexus.algorithms.rltoken" = ["requirements-rlinf.txt", "NOTICE.md", "LICENSE"]
+"dobot_nexus.models.act.templates" = ["*.yaml"]
+"dobot_nexus.models.act.torch_core" = ["LICENSE", "NOTICE.md"]
 "dobot_nexus.models.groot.templates" = ["*.yaml"]
 "dobot_nexus.models.groot.torch_core" = ["LICENSE", "NOTICE.md"]
 "dobot_nexus.models.pi0" = ["assets/*.model"]
