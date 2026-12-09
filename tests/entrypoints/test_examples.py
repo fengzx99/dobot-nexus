@@ -193,6 +193,7 @@ class UserExamplesTest(unittest.TestCase):
         self.assertEqual(
             {path.name for path in RECIPES.glob("*.yaml")},
             {
+                "act_xtrainer14_bc.yaml",
                 "pi05_usb_bc.yaml",
                 "pi05_usb_recap.yaml",
                 "pi05_button_bc.yaml",
@@ -204,7 +205,10 @@ class UserExamplesTest(unittest.TestCase):
             config = load_config(path, expected_task="train")
             self.assertEqual(config.algorithm, "bc")
             self.assertNotIn("extends", config)
-            self.assertTrue(config.runtime.fsdp.enabled)
+            if path.name == "act_xtrainer14_bc.yaml":
+                self.assertFalse(config.runtime.fsdp.enabled)
+            else:
+                self.assertTrue(config.runtime.fsdp.enabled)
         self.assertEqual(
             {path.name for path in INFER_CONFIGS.glob("*.yaml")},
             expected_configs | {"pi05_rltoken.yaml"},

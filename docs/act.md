@@ -152,7 +152,16 @@ dobot-nexus infer \
   model.checkpoint=/path/to/lerobot_act_ckpt
 ```
 
-同时支持通过 [`examples/real_robot/start_policy_server.sh`](../examples/real_robot/start_policy_server.sh) 直接启动 OpenPI WebSocket 策略服务。
+同时支持通过 [`examples/real_robot/start_policy_server.sh`](../examples/real_robot/start_policy_server.sh)（自动分发至模型无关的 `dobot_nexus.modules.serving.openpi_server`，无需 Pi0.5 依赖）启动 OpenPI WebSocket 策略服务。对接 XTrainer 双臂 14D 时，训练建议使用 `224×224` 配方 [`examples/recipes/act_xtrainer14_bc.yaml`](../examples/recipes/act_xtrainer14_bc.yaml)，部署示例：
+
+```bash
+POLICY_PYTHON=.venvs/act/bin/python GPU=0 POLICY_PORT=8000 \
+bash examples/real_robot/dobot_dual_arm_14d/start_policy_server.sh \
+  runs/act_xtrainer14_bc/checkpoints/latest_deployment.txt \
+  --config examples/recipes/infer/act_xtrainer14.yaml
+```
+
+> 注：OpenPI WebSocket 路径返回完整动作块由客户端切片执行（Chunk Execution）；如需启用 Temporal Ensembling，请使用 Python `PolicySession` 或 HTTP `/sessions` + `/act`。
 
 ### 三种在线执行模式对比
 

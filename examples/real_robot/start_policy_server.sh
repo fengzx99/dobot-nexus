@@ -18,7 +18,7 @@ WARMUP="${WARMUP:-1}"
 usage() {
   cat <<'EOF'
 Usage:
-  examples/real_robot/start_policy_server.sh MODEL_PATH [Pi0.5 server options]
+  examples/real_robot/start_policy_server.sh MODEL_PATH [server options]
 
 MODEL_PATH may point to a Nexus run directory, checkpoints/latest.txt,
 step_XXXXXXXX Artifact directory, deployment/pytorch directory, or a file
@@ -62,42 +62,48 @@ if [[ -n "${TOKENIZER_PATH}" && ! -f "${TOKENIZER_PATH}" ]]; then
 fi
 
 LAUNCH_PYTHONPATH="${REPO_ROOT}/src:${REPO_ROOT}${PYTHONPATH:+:${PYTHONPATH}}"
-if ! TORCH_DEPENDENCY_INFO="$(
-  PYTHONPATH="${LAUNCH_PYTHONPATH}" "${POLICY_PYTHON}" -c '
+resolved_output="$(
+  PYTHONPATH="${LAUNCH_PYTHONPATH}" \
+    "${POLICY_PYTHON}" "${SCRIPT_DIR}/shared/resolve_model.py" --print-target "${MODEL_PATH}"
+)"
+{
+  IFS= read -r ARTIFACT_DIR
+  IFS= read -r TORCH_CHECKPOINT
+  # Command substitution strips the empty target line from older Artifacts.
+  IFS= read -r MODEL_TARGET || MODEL_TARGET=""
+} <<< "${resolved_output}"
+
+case "${MODEL_TARGET}" in
+  ""|dobot_nexus.models.pi05.*|dobot_nexus.algorithms.rltoken.policy:RLTokenPolicy)
+    server_module=dobot_nexus.models.pi05.deploy.server
+    probe='
 import torch
 from dobot_nexus.models.pi05.openpi_torch.engine import TorchPi05Engine  # noqa: F401
 print(f"torch={torch.__version__}")
-' 2>&1
-)"; then
+'
+    ;;
+  *)
+    server_module=dobot_nexus.modules.serving.openpi_server
+    probe='import torch; import dobot_nexus.modules.serving.openpi_server; print(f"torch={torch.__version__}")'
+    ;;
+esac
+if ! TORCH_DEPENDENCY_INFO="$(PYTHONPATH="${LAUNCH_PYTHONPATH}" "${POLICY_PYTHON}" -c "${probe}" 2>&1)"; then
   echo "POLICY_PYTHON does not provide the required Nexus Torch inference API:" >&2
   echo "${TORCH_DEPENDENCY_INFO}" >&2
-  echo "Use the Pi0.5 Torch environment with the pi05 and openpi protocol extras installed." >&2
   exit 1
 fi
-
-resolved_output="$(
-  PYTHONPATH="${LAUNCH_PYTHONPATH}" \
-    "${POLICY_PYTHON}" "${SCRIPT_DIR}/shared/resolve_model.py" "${MODEL_PATH}"
-)"
-mapfile -t resolved_paths <<< "${resolved_output}"
-if [[ "${#resolved_paths[@]}" -ne 2 ]]; then
-  echo "Model resolver returned an invalid result." >&2
-  exit 1
-fi
-ARTIFACT_DIR="${resolved_paths[0]}"
-TORCH_CHECKPOINT="${resolved_paths[1]}"
 
 if [[ -n "${NUM_STEPS}" ]]; then
   set -- --num-steps "${NUM_STEPS}" "$@"
 fi
 case "${FIXED_SEED}" in
-  0) seed_args=() ;;
-  1) seed_args=(--fixed-seed) ;;
+  0) : ;;
+  1) set -- --fixed-seed "$@" ;;
   *) echo "FIXED_SEED must be 0 or 1, got ${FIXED_SEED}" >&2; exit 1 ;;
 esac
 case "${WARMUP}" in
-  0) warmup_args=(--no-warmup) ;;
-  1) warmup_args=() ;;
+  0) set -- --no-warmup "$@" ;;
+  1) : ;;
   *) echo "WARMUP must be 0 or 1, got ${WARMUP}" >&2; exit 1 ;;
 esac
 if [[ -n "${TOKENIZER_PATH}" ]]; then
@@ -106,7 +112,7 @@ fi
 export no_proxy="127.0.0.1,localhost${no_proxy:+,${no_proxy}}"
 export NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,${NO_PROXY}}"
 
-echo "Starting Pi0.5 policy service" >&2
+echo "Starting ${server_module} (target: ${MODEL_TARGET:-legacy Pi0.5})" >&2
 echo "  model:    ${MODEL_PATH}" >&2
 echo "  artifact: ${ARTIFACT_DIR}" >&2
 echo "  weights:  ${TORCH_CHECKPOINT}" >&2
@@ -116,14 +122,8 @@ echo "  endpoint: ws://${POLICY_HOST}:${POLICY_PORT}" >&2
 echo "  gpu:      ${GPU}" >&2
 
 cd "${REPO_ROOT}"
-PYTHONPATH="${LAUNCH_PYTHONPATH}" exec "${POLICY_PYTHON}" -m dobot_nexus.models.pi05.deploy.server \
-  --artifact "${ARTIFACT_DIR}" \
-  --backend torch \
-  --host "${POLICY_HOST}" \
-  --port "${POLICY_PORT}" \
-  --gpu "${GPU}" \
-  --device cuda \
-  --seed "${SEED}" \
-  "${seed_args[@]}" \
-  "${warmup_args[@]}" \
-  "$@"
+set -- --host "${POLICY_HOST}" --port "${POLICY_PORT}" --gpu "${GPU}" --seed "${SEED}" "$@"
+if [[ "${server_module}" == dobot_nexus.models.pi05.deploy.server ]]; then
+  set -- --backend torch --device cuda "$@"
+fi
+PYTHONPATH="${LAUNCH_PYTHONPATH}" exec "${POLICY_PYTHON}" -m "${server_module}" --artifact "${ARTIFACT_DIR}" "$@"

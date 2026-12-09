@@ -15,6 +15,7 @@ class ResolvedModel:
     artifact_dir: Path
     torch_checkpoint: Path
     norm_stats: Path
+    model_target: str = ""
 
 
 def _latest_target(path: Path) -> Path:
@@ -100,7 +101,8 @@ def resolve_model_path(value: str | Path) -> ResolvedModel:
         label="Torch deployment weights",
     )
     stats_root, stats_path = artifact, files.get("norm_stats", "assets/norm_stats.json")
-    if manifest.get("model", {}).get("target") == "dobot_nexus.algorithms.rltoken.policy:RLTokenPolicy":
+    model_target = str(manifest.get("model", {}).get("target") or "")
+    if model_target == "dobot_nexus.algorithms.rltoken.policy:RLTokenPolicy":
         relative = files.get("feature_manifest")
         if not isinstance(relative, str) or Path(relative).name != "manifest.yaml":
             raise ValueError("Composed policy requires a declared feature_manifest.")
@@ -128,18 +130,20 @@ def resolve_model_path(value: str | Path) -> ResolvedModel:
         artifact_dir=artifact.resolve(),
         torch_checkpoint=torch_checkpoint.resolve(),
         norm_stats=norm_stats.resolve(),
+        model_target=model_target,
     )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model_path")
+    parser.add_argument("--print-target", action="store_true")
     args = parser.parse_args()
     resolved = resolve_model_path(args.model_path)
-    # The shell launcher consumes exactly two newline-delimited paths. Linux model
-    # paths containing newlines are deliberately unsupported.
     print(resolved.artifact_dir)
     print(resolved.torch_checkpoint)
+    if args.print_target:
+        print(resolved.model_target)
 
 
 if __name__ == "__main__":

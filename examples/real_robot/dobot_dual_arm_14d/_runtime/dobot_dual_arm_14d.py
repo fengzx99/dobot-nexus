@@ -1509,13 +1509,29 @@ def build_openpi_obs(message: Dict[str, Any], task: str, *, state_dim: int | Non
     }
 
 
-def warmup_openpi_policy(policy, task: str, *, use_history: bool = False, state_dim: int = 14) -> None:
+def _policy_image_size(metadata) -> tuple[int, int]:
+    size = metadata.get("image_size")
+    if size is None:
+        size = metadata.get("policy_spec", {}).get("image_size", (224, 224))
+    if (not isinstance(size, (list, tuple)) or len(size) != 2
+            or any(type(dim) is not int or dim <= 0 for dim in size)):
+        raise ValueError("Policy image_size must contain two positive integers.")
+    height, width = size
+    if height * width * 3 * len(IMAGE_NAMES) > 32 * 1024 * 1024:
+        raise ValueError("Policy image_size exceeds the 32 MiB RGB warmup limit.")
+    return height, width
+
+
+def warmup_openpi_policy(
+    policy, task: str, *, use_history: bool = False, state_dim: int = 14,
+    image_size: tuple[int, int] = (224, 224),
+) -> None:
     """Compile using the bridge wire format, then discard any warmup history."""
     log("[openpi-client] warming up policy server...")
     policy.infer({
         "state": np.zeros(positive_dimension(state_dim, "state_dim"), dtype=np.float32),
         "images": {
-            name: np.zeros((3, 224, 224), dtype=np.uint8)
+            name: np.zeros((3, *image_size), dtype=np.uint8)
             for name in IMAGE_NAMES
         },
         "prompt": task,
@@ -1559,11 +1575,13 @@ def run_openpi_client(
                 "on both start_dobot_dual_arm_14d_server.sh and start_robot_client.sh."
             )
 
+        policy_image_size = _policy_image_size(metadata)
         (warmup_handler or warmup_openpi_policy)(
             policy,
             args.task or "Put the cube into box.",
             use_history=bool(metadata.get("use_history")),
             state_dim=dimensions.state_dim,
+            **({"image_size": policy_image_size} if warmup_handler is None else {}),
         )
 
         with socket.create_connection(
@@ -1576,6 +1594,11 @@ def run_openpi_client(
             if hello.get("protocol") != PROTOCOL_VERSION:
                 raise RuntimeError(f"Protocol mismatch: {hello}")
             dimensions.validate_robot(hello)
+            if hello.get("image_size") is not None:
+                side = int(hello["image_size"])
+                if (side, side) != policy_image_size:
+                    raise ValueError(f"Robot image resolution {(side, side)} does not match "
+                                     f"policy image resolution {policy_image_size}.")
             health_server.set_state("ready")
             task = (
                 args.task

@@ -1,0 +1,13 @@
+extends: ../../configs/infer/act.yaml
+
+exp:
+  name: act_xtrainer14_infer
+  output_dir: runs/xtrainer_robot
+
+model:
+  artifact: ${env:ACT_ARTIFACT,runs/act_xtrainer14_bc/checkpoints/latest_deployment.txt}
+  state_dim: 14
+  action_dim: 14
+
+server:
+  port: 8000

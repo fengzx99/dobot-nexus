@@ -11,6 +11,7 @@
 | [pi05_button_bc.yaml](pi05_button_bc.yaml) | `pi05.yaml` | 按钮 BC 动作编码示例；关节 delta、夹爪 absolute、zscore、10k steps |
 | [pi05_button_memory.yaml](pi05_button_memory.yaml) | `pi05_memory.yaml` | 按钮 Memory；absolute、quantile、四卡全局 batch 64、1990 steps、EMA 0.99 |
 | [pi05_kbd_pick_0916_full34.yaml](pi05_kbd_pick_0916_full34.yaml) | `pi05.yaml` | KBD 抓取；34 维 state/action、64 维内部边界、三相机、absolute、FSDP2 |
+| [act_xtrainer14_bc.yaml](act_xtrainer14_bc.yaml) | `act.yaml` | XTrainer 双臂 14D ACT BC；三相机 `224×224` + `resize_with_pad`、FP32 单卡/DDP |
 
 两份按钮配方的动作表示、归一化和训练步数不同，不是直接比较 Memory 收益的消融对照。
 需要比较时，应另外对齐数据划分、动作编码、统计资产、有效 batch 和训练预算。
@@ -49,7 +50,7 @@ examples/real_robot/start_policy_server.sh /path/to/atom18/artifact \
 
 ## XTrainer 14 维部署
 
-[infer/pi05_xtrainer14.yaml](infer/pi05_xtrainer14.yaml) 使用现有双臂 14 维硬件入口。
+[infer/pi05_xtrainer14.yaml](infer/pi05_xtrainer14.yaml) 与 ACT 对应配方 [infer/act_xtrainer14.yaml](infer/act_xtrainer14.yaml) 共用现有双臂 14 维硬件入口。
 布局为左臂 J1–J6、左夹爪、右臂 J1–J6、右夹爪，夹爪索引为 6、13；
 字段定义复用 [dual6.json](../real_robot/shared/layouts/dual6.json)。
 该布局对应双 Nova 2 机械臂与双夹爪的 XTrainer 配置，硬件规格参考

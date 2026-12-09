@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 
 from dobot_nexus.core.contracts import ObservationBatch, PolicyOutput, PolicySpec
 from dobot_nexus.modules.memory.types import MemoryConfig
+from dobot_nexus.modules.serving import openpi_server
 from dobot_nexus.modules.serving.memory_ws import (
     MemoryConnection,
     MemoryWebsocketServer,
@@ -51,6 +54,65 @@ def wire_observation():
 class ServingModuleTest(unittest.TestCase):
     def test_model_import_boundary(self):
         self.assertEqual(model_imports("serving"), [])
+
+    def test_default_camera_mapping_precedence(self):
+        policy = StubPolicy()
+        policy.config = {}
+        mapping = openpi_server.default_camera_mapping
+        self.assertEqual(mapping(policy), {"tool": "tool"})
+        policy.spec = SimpleNamespace(camera_names=("left_wrist",))
+        self.assertEqual(mapping(policy), {"left_camera": "left_wrist"})
+        policy.config["server"] = {"camera_mapping": {"custom": "left_wrist"}}
+        self.assertEqual(mapping(policy), {"custom": "left_wrist"})
+        self.assertEqual(mapping(policy, {"side": "left_wrist"}), {"side": "left_wrist"})
+        with self.assertRaisesRegex(ValueError, "non-empty"):
+            mapping(policy, {})
+
+    def test_generic_server_loads_artifact_and_serves_openpi(self):
+        recipe = "examples/recipes/infer/act_xtrainer14.yaml"
+        target = "dobot_nexus.models.act.modeling_act:ActModel"
+        with tempfile.TemporaryDirectory() as directory:
+            artifact = Path(directory).resolve()
+            manifest = artifact / "manifest.yaml"
+            manifest.write_text(f"schema_version: 2\nmodel: {{target: {target}}}\n")
+            argv = ["--artifact", str(artifact), "--default-prompt", "pick"]
+            for extra, device in (
+                ([], "cuda"), (["--config", recipe], "auto"),
+                (["--config", recipe, "--device", "cpu", "--num-steps", "3"], "cpu"),
+            ):
+                policy = StubPolicy()
+                policy.warmup = Mock()
+
+                def load(config):
+                    policy.config = config
+                    return policy
+
+                with (
+                    self.subTest(extra=extra),
+                    patch.object(openpi_server, "load_policy", side_effect=load),
+                    patch.object(openpi_server, "WebsocketPolicyServer") as server,
+                ):
+                    openpi_server.run_server(openpi_server.parse_args(argv + extra))
+                    config = policy.config
+                    self.assertEqual(config["model"]["target"], target)
+                    self.assertEqual(config["model"]["artifact"], str(artifact))
+                    self.assertEqual(config["runtime"]["device"], device)
+                    self.assertEqual(config["inference"]["seed"], 42)
+                    if extra:
+                        self.assertEqual(config["exp"]["name"], "act_xtrainer14_infer")
+                    server.return_value.serve_forever.assert_called_once_with()
+                    kwargs = server.call_args.kwargs
+                    self.assertEqual(kwargs["metadata"]["input_schema"]["images"], {"tool": [3, 2, 5]})
+                    self.assertEqual(kwargs["prepare"]()["model_name"], "stub")
+                    policy.warmup.assert_called_once_with()
+                    with kwargs["open_connection"](None) as infer:
+                        wire = wire_observation()
+                        wire["images"] = {"tool": wire["images"]["overhead"]}
+                        self.assertEqual(infer(wire)["actions"].shape, (3, 2))
+                    self.assertEqual(policy.calls[-1][1].num_steps, 3 if "--num-steps" in extra else None)
+            manifest.write_text("schema_version: 2\n")
+            with self.assertRaisesRegex(ValueError, "model.target"):
+                openpi_server._load_policy(openpi_server.parse_args(argv))
 
     def test_every_adapter_rejects_empty_or_duplicate_camera_mapping(self):
         policy = StubPolicy()

@@ -27,6 +27,7 @@ class RealRobotEntrypointsTest(unittest.TestCase):
                 f"#!{sys.executable}\n"
                 "import json, os, sys\n"
                 "if sys.argv[1] == '-c':\n"
+                "    if os.environ.get('ACT_PROBE'): assert 'TorchPi05Engine' not in sys.argv[2] and 'dobot_nexus.modules.serving.openpi_server' in sys.argv[2]\n"
                 "    print('torch=launcher-probe')\n"
                 "elif sys.argv[1].endswith('resolve_model.py'):\n"
                 "    os.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n"
@@ -56,6 +57,57 @@ class RealRobotEntrypointsTest(unittest.TestCase):
                     self.assertEqual(child["args"][:2], ["-m", "dobot_nexus.models.pi05.deploy.server"])
                     index = child["args"].index("--artifact")
                     self.assertEqual(child["args"][index + 1], str(artifact))
+
+            manifest_path = artifact / "manifest.yaml"
+            manifest = yaml.safe_load(manifest_path.read_text())
+            manifest["model"] = {"target": "dobot_nexus.models.act.modeling_act:ActModel"}
+            manifest_path.write_text(yaml.safe_dump(manifest))
+            result = subprocess.run(
+                ["bash", str(ROOT / "examples/real_robot/start_policy_server.sh"), str(artifact)],
+                cwd=caller, capture_output=True, text=True, check=True,
+                env={**os.environ, "POLICY_PYTHON": str(probe), "ACT_PROBE": "1",
+                     "TOKENIZER_PATH": "", "OPENPI_TOKENIZER_PATH": ""},
+            )
+            args = json.loads(result.stdout)["args"]
+            self.assertEqual(args[:4], ["-m", "dobot_nexus.modules.serving.openpi_server",
+                                        "--artifact", str(artifact)])
+            self.assertNotIn("--backend", args)
+            self.assertNotIn("--device", args)
+
+    def test_xtrainer14_act_recipes(self):
+        from dobot_nexus.core.config import load_config
+
+        recipes = ROOT / "examples/recipes"
+        train = load_config(recipes / "act_xtrainer14_bc.yaml", expected_task="train")
+        infer = load_config(recipes / "infer/act_xtrainer14.yaml", expected_task="infer")
+        self.assertEqual(train.model.image_size, [224, 224])
+        self.assertEqual(train.model.image_resize_mode, "resize_with_pad")
+        self.assertEqual(infer.model.artifact, os.environ.get(
+            "ACT_ARTIFACT", "runs/act_xtrainer14_bc/checkpoints/latest_deployment.txt"))
+        self.assertEqual(train.model.target, infer.model.target)
+        self.assertEqual((infer.model.state_dim, infer.model.action_dim, infer.server.port), (14, 14, 8000))
+
+    def test_client_warms_up_at_policy_resolution_and_rejects_robot_mismatch(self):
+        from examples.real_robot.dobot_dual_arm_14d._runtime import dobot_dual_arm_14d as bridge
+
+        for size in ([], [True, 224], [0, 224], [1.5, 224], [2048, 2048]):
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, "image_size"):
+                bridge._policy_image_size({"image_size": size})
+        policy = mock.Mock()
+        policy.get_server_metadata.return_value = {"policy_spec": {"image_size": [64, 96]}}
+        hello = {"protocol": bridge.PROTOCOL_VERSION, "image_size": 224}
+        with (
+            mock.patch("dobot_nexus.inference.transport.client.WebsocketPolicyClient", return_value=policy),
+            mock.patch.object(bridge, "ClientHealthServer") as health,
+            mock.patch.object(bridge.socket, "create_connection"),
+            mock.patch.object(bridge, "authenticate"),
+            mock.patch.object(bridge, "recv_message", return_value=hello),
+            self.assertRaisesRegex(ValueError, "Robot image resolution.*policy image resolution"),
+        ):
+            bridge.run_openpi_client(bridge.parse_args(["openpi-client"]))
+        images = policy.infer.call_args.args[0]["images"]
+        self.assertEqual({image.shape for image in images.values()}, {(3, 64, 96)})
+        health.return_value.set_state.assert_not_called()
 
     def test_documented_model_handoff_is_required_again_after_disconnect(self):
         from examples.real_robot.dobot_dual_arm_14d._runtime import dobot_dual_arm_14d as bridge

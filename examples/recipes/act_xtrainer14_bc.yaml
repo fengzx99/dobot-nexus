@@ -1,0 +1,8 @@
+extends: ../configs/train/act.yaml
+
+exp:
+  name: act_xtrainer14_bc
+
+model:
+  image_size: [224, 224]
+  image_resize_mode: resize_with_pad
